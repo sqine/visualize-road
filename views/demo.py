@@ -196,6 +196,13 @@ def _tbl(n, text):
     st.markdown(f"<div class='rp-fig'><b>표 {n}.</b> {text}</div>", unsafe_allow_html=True)
 
 
+def _footer():
+    st.markdown(
+        "<div class='rp-src'>자료: 서울특별시 자치구별 도로열선 설치 현황(서울 열린데이터광장) · 서울특별시 10 m 도로구간 추정 "
+        "유동인구(B030, 2016.12, 평일 06~11시) · 국토지리정보원 수치지형도 1:1,000 · Dadkhah et al.(2026) WinterLab 빙판 보행 "
+        "58세션 · 행정동 경계(2023.7). 결과는 골목길 후보군 안에서의 전략 비교로 해석합니다.</div>", unsafe_allow_html=True)
+
+
 # ══════════════════════════════════════════════════════════════════════
 # 보고서
 # ══════════════════════════════════════════════════════════════════════
@@ -221,30 +228,40 @@ st.markdown(
     "<b>위험경계</b>를 줄이는 배치를 보여 줍니다. 모든 결과는 미리 계산해 둔 예산 × 전이위험 가중치 δ "
     "전수 탐색에서 꺼내 그립니다.</div>", unsafe_allow_html=True)
 
-k = st.columns(4)
-_metric(k[0], "위험군 골목길", f"{steep.length_m.sum()/1000:,.1f} km",
-        f"경사 5.56% 이상 · 골목길의 {100*steep.length_m.sum()/max(gm.length_m.sum(),1):.0f}%")
-_metric(k[1], "위험군 골목길 커버리지", f"{100*steep[steep.heat].length_m.sum()/max(steep.length_m.sum(),1):.1f}%",
-        "현행 열선 기준")
-_metric(k[2], "현행 경계쌍", f"{cur['boundary']}곳", "열선 위 · 미설치 아래")
-_metric(k[3], "현행 경사위험 방지", f"{cur['benefit']:,.1f}건", f"현행 열선 {len(cur_links)}구간")
+PHASES = ["① 현행 진단", "② 최적 배치"]
+try:
+    phase = st.segmented_control("단계", PHASES, default=PHASES[0], required=True, key="demo_phase",
+                                 label_visibility="collapsed")
+except TypeError:   # 구버전 Streamlit
+    phase = st.radio("단계", PHASES, horizontal=True, key="demo_phase", label_visibility="collapsed")
 
-# ── 1. 현행 열선 실태 ─────────────────────────────────────────────────
-st.header("1. 현행 열선 실태")
-st.markdown(
-    "상류에만 열선을 깔고 하류를 비워 두면 하류 위험전이가 생깁니다. 서울 전역에는 이런 경계쌍이 1,308곳 있고, "
-    "그 하류 골목길은 일반 골목길보다 1.8배 가파르고 1.54배 미끄럽습니다. 대상지 4개 동에는 낙차 2 m 이상이면서 "
-    f"열선이 위, 미설치 구간이 아래인 경계쌍이 **{cur['boundary']}곳** 있으며, 모두 경사가 급하고 사람이 많이 다니는 길목입니다.")
-risk_of = dict(zip(rt.link_id, rt.risk))
-_rk = lambda n: risk_of.get(str(G.nodes[n].get("link_id") or n)) or 0.0  # noqa: E731
-layers = [
-    _path_layer(_paths(G, geom, golmok, lambda n: _ramp(_rk(n)), lambda n: 1.5 + 3.5 * _rk(n)), "risk"),
-    _path_layer(_paths(G, geom, heat, C_HEAT, 6, "현행 열선"), "heat"),
-    *_boundary_layers(G, _bounds(ctx, cur_links), "cur"),
-]
-st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
-_fig(1, "현행 열선과 경계쌍. 골목길 색과 굵기는 미끄러질 확률 P(MAA &lt; 경사)이며 진할수록 위험합니다. "
-        "파란 선은 현행 열선, 빨간 화살표와 원은 열선 끝에서 녹은 물이 흘러 내려가 다시 얼 수 있는 하류 구간입니다.")
+if phase == PHASES[0]:
+    k = st.columns(4)
+    _metric(k[0], "위험군 골목길", f"{steep.length_m.sum()/1000:,.1f} km",
+            f"경사 5.56% 이상 · 골목길의 {100*steep.length_m.sum()/max(gm.length_m.sum(),1):.0f}%")
+    _metric(k[1], "위험군 골목길 커버리지", f"{100*steep[steep.heat].length_m.sum()/max(steep.length_m.sum(),1):.1f}%",
+            "현행 열선 기준")
+    _metric(k[2], "현행 경계쌍", f"{cur['boundary']}곳", "열선 위 · 미설치 아래")
+    _metric(k[3], "현행 경사위험 방지", f"{cur['benefit']:,.1f}건", f"현행 열선 {len(cur_links)}구간")
+
+    # ── 1. 현행 열선 실태 ─────────────────────────────────────────────────
+    st.header("1. 현행 열선 실태")
+    st.markdown(
+        "상류에만 열선을 깔고 하류를 비워 두면 하류 위험전이가 생깁니다. 서울 전역에는 이런 경계쌍이 1,308곳 있고, "
+        "그 하류 골목길은 일반 골목길보다 1.8배 가파르고 1.54배 미끄럽습니다. 대상지 4개 동에는 낙차 2 m 이상이면서 "
+        f"열선이 위, 미설치 구간이 아래인 경계쌍이 **{cur['boundary']}곳** 있으며, 모두 경사가 급하고 사람이 많이 다니는 길목입니다.")
+    risk_of = dict(zip(rt.link_id, rt.risk))
+    _rk = lambda n: risk_of.get(str(G.nodes[n].get("link_id") or n)) or 0.0  # noqa: E731
+    layers = [
+        _path_layer(_paths(G, geom, golmok, lambda n: _ramp(_rk(n)), lambda n: 1.5 + 3.5 * _rk(n)), "risk"),
+        _path_layer(_paths(G, geom, heat, C_HEAT, 6, "현행 열선"), "heat"),
+        *_boundary_layers(G, _bounds(ctx, cur_links), "cur"),
+    ]
+    st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
+    _fig(1, "현행 열선과 경계쌍. 골목길 색과 굵기는 미끄러질 확률 P(MAA &lt; 경사)이며 진할수록 위험합니다. "
+            "파란 선은 현행 열선, 빨간 화살표와 원은 열선 끝에서 녹은 물이 흘러 내려가 다시 얼 수 있는 하류 구간입니다.")
+    _footer()
+    st.stop()
 
 if gdf is None:
     st.warning("미리 계산한 전수 탐색 결과(data/sensitivity_grid.parquet)가 없어 2~4절을 표시할 수 없습니다.")
@@ -349,10 +366,7 @@ with s[0]:
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
 _fig(4, "예산 × δ 전수 탐색. 왼쪽 칸의 색은 하류 전이위험 감소율(δ = 0 대비)이며, 진한 테두리는 예산선별 파레토 전환점(δ 하한), "
-        "점선 테두리는 편익 5% 손실 이내 최대 δ(상한), 흰 점은 2절에서 고른 배치입니다. 오른쪽은 예산별 권장 δ 범위이고 "
+        "점선 테두리는 편익 5% 손실 이내 최대 δ(상한), 흰 점은 위에서 고른 배치입니다. 오른쪽은 예산별 권장 δ 범위이고 "
         "세로 점선은 현행 투입액입니다.")
 
-st.markdown(
-    "<div class='rp-src'>자료: 서울특별시 자치구별 도로열선 설치 현황(서울 열린데이터광장) · 서울특별시 10 m 도로구간 추정 "
-    "유동인구(B030, 2016.12, 평일 06~11시) · 국토지리정보원 수치지형도 1:1,000 · Dadkhah et al.(2026) WinterLab 빙판 보행 "
-    "58세션 · 행정동 경계(2023.7). 결과는 골목길 후보군 안에서의 전략 비교로 해석합니다.</div>", unsafe_allow_html=True)
+_footer()
