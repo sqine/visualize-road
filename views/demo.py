@@ -754,7 +754,7 @@ if phase == PHASES[0]:
                   "flow": f"골목길의 {100*av['flow_cov']:.0f}% 결합"}
         rows = "".join(
             f"<tr><th>{name}</th><td><span class='ds-badge {'ok' if have[key] else 'need'}'>"
-            f"{'있음' if have[key] else '필요'}</span></td><td>{detail[key]}</td>"
+            f"{'있음' if have[key] else '필요'}</span></td>"
             f"<td><a href='{url}' target='_blank' title='{desc}'>{site} ↗</a></td></tr>"
             for name, key, desc, site, url in DATA_SOURCES)
         st.markdown(f"<div class='ds-rows'><table>{rows}</table></div>", unsafe_allow_html=True)
