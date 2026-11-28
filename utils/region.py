@@ -319,11 +319,11 @@ def build_region_graph(region: Region, L: pd.DataFrame, E: pd.DataFrame,
         _attach_lid_index(G, L)
         return G
 
-    m = (L.gu == region.gu).to_numpy()
+    m = (L.gu == region.gu).to_numpy().copy()          # to_numpy()는 읽기 전용일 수 있다
     if region.dongs:
-        m &= dong.isin(region.dongs).to_numpy()
+        m = m & dong.isin(region.dongs).to_numpy()
     if flow_links_only and fmap:
-        m &= L.lid.isin(fmap).to_numpy()
+        m = m & L.lid.isin(fmap).to_numpy()
     sub = L.loc[m]
     G = nx.Graph()
     for i, r in sub.iterrows():
@@ -707,6 +707,43 @@ def knee_delta(df: pd.DataFrame, col: str = "감소%_하류통행") -> float | N
 # ══════════════════════════════════════════════════════════════════════
 # 추가 설치 — 현행 열선은 그대로 두고 예산만큼 새 구간을 더한다
 # ══════════════════════════════════════════════════════════════════════
+def greedy_addition(ctx: OptContext, B_add_won: float, delta: float) -> dict:
+    """solve_addition 의 근사 — 최적화 솔버(CBC)를 쓸 수 없을 때.
+    (기대 미끄러짐 + δ·닫히는 경계쌍 하류 위험) ÷ 설치비 가 큰 순으로 예산까지 담는다."""
+    G, cand = ctx.G, list(ctx.cand)
+    H = set(M.installed_links(G, golmok_only=True))
+    risk, flow = ctx.risk, ctx.flow
+    D = M.direction_set(G, list(set(cand) | H), ctx.cfg.h_min)
+    ups = {}
+    for i, j in D:
+        ups.setdefault(j, []).append(i)
+    ln = {n: (G.nodes[n].get("length_m") or 0.0) for n in cand}
+    S, spent = set(), 0.0
+
+    def score(n):
+        close = sum(1 for i in ups.get(n, []) if i in H or i in S) * risk[n] * flow[n]
+        opened = sum(risk[j] * flow[j] for (i, j) in D if i == n and j not in H and j not in S)
+        return (risk[n] * flow[n] + delta * (close - opened)) / max(ln[n] * ctx.cfg.cost_per_m, 1.0)
+    pool = [n for n in cand if n not in H]
+    while True:
+        best = None
+        for n in pool:
+            if n in S or spent + ln[n] * ctx.cfg.cost_per_m > B_add_won:
+                continue
+            v = score(n)
+            if v > 0 and (best is None or v > best[0]):
+                best = (v, n)
+        if best is None:
+            break
+        S.add(best[1])
+        spent += ln[best[1]] * ctx.cfg.cost_per_m
+    tot = plan_metrics(ctx, H | S, B_add_won)
+    base = plan_metrics(ctx, H, 0.0)
+    return {"new": S, "existing": H, "total": tot, "base": base,
+            "add_len_m": sum(ln[n] for n in S), "add_won": spent,
+            "add_benefit": tot["benefit"] - base["benefit"], "approx": True}
+
+
 def solve_addition(ctx: OptContext, B_add_won: float, delta: float,
                    time_limit: float | None = 30) -> dict:
     """기존 열선 H 를 x=1 로 고정한 추가 설치 MILP.

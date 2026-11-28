@@ -68,4 +68,15 @@ else:
              st.Page("views/optimize.py", title="최적배치", url_path="optimize"),
              st.Page("views/guide.py", title="설명", url_path="guide")]
 nav = st.navigation({TITLE: pages})
-nav.run()
+try:
+    nav.run()
+except Exception as exc:    # st.stop·st.rerun 은 BaseException 이라 여기 걸리지 않는다
+    st.warning("이 화면에 필요한 자료가 없거나 아직 준비되지 않았습니다. "
+               "'⓪ 대상 지역'에서 지역을 다시 고르거나 '자료 추가'로 자료를 받은 뒤 다시 열어 주세요.")
+    if st.button("발표 대상지로 돌아가기"):
+        for k in [k for k in st.session_state if str(k).startswith(("demo_region", "demo_gu", "demo_dongs_"))]:
+            del st.session_state[k]
+        st.session_state["demo_phase"] = "⓪ 대상 지역"
+        st.rerun()
+    with st.expander("오류 내용"):
+        st.exception(exc)
