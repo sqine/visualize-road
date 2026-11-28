@@ -475,21 +475,21 @@ def _solution_view(ctx, res, res0, B, delta, kp, show_net_default=False):
                   help="후보군 전체 기대 미끄러짐 중 선정 구간이 막는 비율")
         m1.metric("위험경계", f"{res['boundary']}곳",
                   f"{res['boundary']-res0['boundary']:+d} vs δ=0", delta_color="inverse")
-        e, e0 = res["exposure_edge"], res0["exposure_edge"]
+        e, e0 = res["exposure"], res0["exposure"]
         m2.metric("하류 전이위험", f"{e:,.1f}" if e is not None else "-",
                   f"{100*(e/e0-1):+.0f}% vs δ=0" if e and e0 else None, delta_color="inverse",
-                  help="Σ 잔여 경계의 경계 통행량(엣지전류) × 하류 미끄러짐 확률. 발표 10쪽 정의·목적함수와 같은 양")
+                  help="Σ 위험경계의 하류 유동인구 × 하류 미끄러짐 확률 (발표자료 결과·01 표와 같은 계산)")
         loss = 100 * (1 - res["benefit"] / res0["benefit"]) if res0["benefit"] else 0
         st.caption(f"δ=0 대비 편익 {loss:.1f}% 양보 · 건당 {res['won_per_slip']/1e4:,.0f}만원 · "
-                   f"하류 통행 기준 전이위험 {res['exposure']:,.1f} (발표 표 수치)"
+                   f"경계 통행 기준 전이위험 {R._r1(res['exposure_edge'])} (엣지전류)"
                    if res["won_per_slip"] else "")
         cmp = pd.DataFrame([
             {"": "현행 실제", "구간": cur["n"], "편익": round(cur["benefit"], 1),
-             "경계": cur["boundary"], "전이위험": R._r1(cur["exposure_edge"])},
+             "경계": cur["boundary"], "전이위험": round(cur["exposure"], 1)},
             {"": "위험×통행 (δ=0)", "구간": res0["n"], "편익": round(res0["benefit"], 1),
-             "경계": res0["boundary"], "전이위험": R._r1(e0)},
-            {"": f"제안 (δ={delta:g})", "구간": res["n"], "편익": round(res["benefit"], 1),
-             "경계": res["boundary"], "전이위험": R._r1(e)},
+             "경계": res0["boundary"], "전이위험": round(e0, 1)},
+            {"": f"제안 δ={delta:g}", "구간": res["n"], "편익": round(res["benefit"], 1),
+             "경계": res["boundary"], "전이위험": round(e, 1)},
         ])
         st.dataframe(cmp, hide_index=True, use_container_width=True)
         if not res["converged"] and ctx.cfg.weight_mode == "current":
@@ -497,8 +497,8 @@ def _solution_view(ctx, res, res0, B, delta, kp, show_net_default=False):
 
     with st.expander("같은 예산, 선정 기준별 비교 (발표자료 10쪽)"):
         st.dataframe(R.strategy_compare(ctx, B), hide_index=True, use_container_width=True)
-        st.caption("전이위험(경계통행) = 경계 통행량(엣지전류) × 하류 확률 — 발표 정의. "
-                   "전이위험(하류통행) = 하류 구간 유동인구 × 확률 — 발표 10쪽 표의 수치. "
+        st.caption("전이위험(하류통행) = 하류 구간 유동인구 × 하류 미끄러짐 확률 — 발표자료 표와 같은 계산. "
+                   "전이위험(경계통행) = 경계 통행량(엣지전류) × 하류 확률 — 참고. "
                    "경사·통행량 기준은 값이 큰 순으로 예산이 찰 때까지 담는 그리디.")
     sel_df = pd.DataFrame([{
         "link_id": str(G.nodes[n].get("link_id") or n), "dong": G.nodes[n].get("dong"),
@@ -634,9 +634,9 @@ def _grid_tab(ctx, cur, region_label):
     elif gmeta.get("created"):
         st.caption(f"계산 조건 일치 · {gmeta.get('created')} 계산 · {gmeta.get('cells', len(gdf))}칸")
 
-    metric = st.radio("전이위험 기준", ["경계통행", "하류통행"], horizontal=True, key="g_metric",
-                      format_func={"경계통행": "경계 통행량 × 하류 확률 (발표 정의)",
-                                   "하류통행": "하류 유동인구 × 확률 (발표 10쪽 표)"}.get)
+    metric = st.radio("전이위험 기준", ["하류통행", "경계통행"], horizontal=True, key="g_metric",
+                      format_func={"하류통행": "하류 유동인구 × 하류 미끄러짐 확률 (발표자료 기준)",
+                                   "경계통행": "경계 통행량(엣지전류) × 하류 확률 (참고)"}.get)
     ycol = f"감소%_{metric}"
     summ = R.grid_summary(gdf, ycol)
     budgets = sorted(gdf["_B"].unique())
@@ -726,7 +726,7 @@ if lvl == 2:
         st.caption(
             f"후보 {len(ctx.cand):,}개 · 전면 시공비 {ctx.full_cost/1e8:,.1f}억 · "
             f"현행 골목 열선 {cur['length_m']:,.0f} m = **{cur['spent_won']/1e8:.2f}억** · "
-            f"현행 경계 {cur['boundary']}곳, 하류 전이위험 {R._r1(cur['exposure_edge'])}")
+            f"현행 경계 {cur['boundary']}곳, 하류 전이위험 {cur['exposure']:,.1f}")
         base_key = (graph_key, h_min, cost, wmode, iters, tlimit, n_src)
         tb, td, tg = st.tabs(["예산 탐색 (δ 고정)", "δ 탐색 (예산 고정)", "전수 탐색 (예산 × δ)"])
 
@@ -762,7 +762,7 @@ if lvl == 2:
 
                 st.markdown("##### 예산별 결과")
                 cols3 = [("경사위험방지", "경사위험 방지 (건)"), ("위험경계", "위험경계 (곳)"),
-                         ("전이위험_경계통행", "하류 전이위험")]
+                         ("전이위험_하류통행", "하류 전이위험")]
                 long = pd.concat([
                     sw.assign(모형=f"제안 δ={delta:g}")[["예산억", "모형"] + [c for c, _ in cols3]],
                     sw[["예산억"] + ["δ0_" + c for c, _ in cols3]]
@@ -810,9 +810,9 @@ if lvl == 2:
                 st.info("설정을 바꿨습니다. **δ 스윕 실행**을 누르면 δ별 해를 계산합니다.")
             else:
                 ddf = st.session_state["dsweep_df"]
-                metric = st.radio("전이위험 기준", ["경계통행", "하류통행"], horizontal=True,
-                                  format_func={"경계통행": "경계 통행량 × 하류 확률 (발표 정의)",
-                                               "하류통행": "하류 유동인구 × 확률 (발표 10쪽 표)"}.get,
+                metric = st.radio("전이위험 기준", ["하류통행", "경계통행"], horizontal=True,
+                                  format_func={"하류통행": "하류 유동인구 × 하류 미끄러짐 확률 (발표자료 기준)",
+                                               "경계통행": "경계 통행량(엣지전류) × 하류 확률 (참고)"}.get,
                                   key="d_metric")
                 ycol = f"감소%_{metric}"
                 knee = R.knee_delta(ddf, ycol)

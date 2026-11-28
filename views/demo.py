@@ -37,7 +37,9 @@ CSS = """
 <style>
 .block-container {max-width: 1080px; padding-top: 4rem;}
 .rp-kicker {color:#C23B22; font-size:0.85rem; font-weight:600; letter-spacing:0.02em; margin-bottom:0.2rem;}
-.rp-sub {color:#5B6576; font-size:1.02rem; margin-top:-0.6rem;}
+.rp-title {font-size:1.85rem; font-weight:700; line-height:1.35; color:#2B3348; margin:0.1rem 0 0.35rem 0;}
+.rp-sub {color:#5B6576; font-size:1.0rem; margin-bottom:0.2rem;}
+.block-container h2 {font-size:1.45rem;}
 .rp-abs {background:#F6F7F9; border-left:3px solid #E0674A; padding:0.9rem 1.1rem; border-radius:4px;
          color:#2B3348; line-height:1.75; margin:0.6rem 0 1.2rem 0;}
 .rp-fig {color:#5B6576; font-size:0.86rem; line-height:1.6; margin:0.2rem 0 1.6rem 0;}
@@ -68,7 +70,7 @@ def _row(name, r) -> dict:
     return {"선정 기준": name, "선정": r["n"],
             "평균경사": r["mean_slope"], "평균통행": r["mean_flow"],
             "경사위험 방지": r["benefit"], "위험경계": r["boundary"],
-            "하류 전이위험 (경계 통행)": r["exposure_edge"], "하류 전이위험 (하류 통행)": r["exposure"]}
+            "하류 전이위험": r["exposure"]}
 
 
 @st.cache_data(show_spinner=False)
@@ -94,8 +96,7 @@ def _grid_row(name, g: pd.Series, ctx) -> dict:
             "평균경사": float(np.mean([ctx.slope[n] for n in S])) if S else None,
             "평균통행": float(np.mean([ctx.flow[n] for n in S])) if S else None,
             "경사위험 방지": float(g["경사위험방지"]), "위험경계": int(g["위험경계"]),
-            "하류 전이위험 (경계 통행)": float(g["전이위험_경계통행"]),
-            "하류 전이위험 (하류 통행)": float(g["전이위험_하류통행"])}
+            "하류 전이위험": float(g["전이위험_하류통행"])}
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -209,7 +210,8 @@ gm = rt[rt.road_type == "골목길"]
 steep = gm[gm.steep]
 
 st.markdown("<div class='rp-kicker'>시연 · 서울 성북구 4개 동</div>", unsafe_allow_html=True)
-st.title("열선 융설수의 하류 위험전이 효과를 고려한 골목길 도로열선 최적 배치")
+st.markdown("<div class='rp-title'>열선 융설수의 하류 위험전이 효과를 고려한 골목길 도로열선 최적 배치</div>",
+            unsafe_allow_html=True)
 st.markdown("<div class='rp-sub'>보행자 중심 MILP 모형 — 경사위험과 하류 전이위험을 함께 고려한 배치 전략</div>",
             unsafe_allow_html=True)
 st.markdown(
@@ -253,7 +255,7 @@ st.header("2. 최적 배치")
 budgets = sorted(gdf["_B"].unique())
 curB = min(budgets, key=lambda b: abs(b - cur["spent_won"]))
 s2B = min(budgets, key=lambda b: abs(b - 1.3 * cur["spent_won"]))
-summ = R.grid_summary(gdf).set_index("_B")
+summ = R.grid_summary(gdf, "감소%_하류통행").set_index("_B")
 SCEN = {"S1 · 재배치 (예산 동결, δ = 4)": (curB, 4.0),
         "S2 · 효율 최대 (예산 +30%, δ = 5)": (s2B, 5.0),
         "직접 조정": None}
@@ -312,12 +314,11 @@ show = tb.assign(**{
     "평균통행": tb["평균통행"].map(fmt1),
     "경사위험 방지": tb["경사위험 방지"].map(fmt1),
     "위험경계": tb["위험경계"].map(lambda v: f"{int(v)}곳"),
-    "하류 전이위험 (경계 통행)": tb["하류 전이위험 (경계 통행)"].map(fmt1),
-    "하류 전이위험 (하류 통행)": tb["하류 전이위험 (하류 통행)"].map(fmt1),
+    "하류 전이위험": tb["하류 전이위험"].map(fmt1),
 })
 st.dataframe(show, hide_index=True, use_container_width=True)
 _tbl(1, f"예산 {B/1e8:,.2f}억에서 선정 기준별 결과. 경사 기준과 통행량 기준은 값이 큰 구간부터 예산이 찰 때까지 담았습니다. "
-        "하류 전이위험은 경계 통행량 × 하류 미끄러짐 확률(정의)과 하류 유동인구 × 확률(발표 표의 계산) 두 가지로 표시합니다.")
+        "하류 전이위험은 위험경계마다 하류 구간의 유동인구와 미끄러짐 확률을 곱해 더한 값입니다.")
 tb["색"] = tb["선정 기준"].map(lambda s: next((k for k in PLAN_COLORS if s.startswith(k)), "제안"))
 order = list(tb["선정 기준"])
 colr = alt.Color("색:N", scale=alt.Scale(domain=list(PLAN_COLORS), range=list(PLAN_COLORS.values())), legend=None)
@@ -338,12 +339,13 @@ lo, up = summ.at[B, "하한δ"], summ.at[B, "상한δ"]
 st.markdown(
     "예산과 전이위험 가중치 δ를 함께 바꿔 가며 경사위험 방지와 하류 전이위험 억제의 균형점을 찾습니다. 예산선마다 두 지표의 "
     "파레토 프런트를 그리고, 프런트가 꺾이는 **파레토 전환점을 δ 하한**, 경사위험 방지가 5% 줄어드는 지점을 **상한**으로 둡니다. "
-    f"예산 {B/1e8:,.2f}억에서 이 범위는 **δ = {lo:g} ~ {up:g}** 입니다."
-    + (f" 선택한 δ = {dv:g}는 편익 손실이 {r1['편익손실%']:.1f}%로 이 상한을 넘습니다." if dv > up else ""))
-summ_df = R.grid_summary(gdf)
+    + (f"예산 {B/1e8:,.2f}억에서 이 범위는 **δ = {lo:g} ~ {up:g}** 입니다." if lo <= up else
+       f"예산 {B/1e8:,.2f}억에서는 파레토 전환점이 **δ = {lo:g}**로, 편익 5% 손실 지점(δ = {up:g})보다 큽니다. "
+       "예산이 클수록 전이위험을 충분히 줄이려면 더 큰 δ가 필요합니다."))
+summ_df = R.grid_summary(gdf, "감소%_하류통행")
 s = st.columns([1.35, 1])
 with s[0]:
-    st.altair_chart(V.heatmap(gdf, summ_df, "감소%_경계통행", sel=(B, dv), height=360), use_container_width=True)
+    st.altair_chart(V.heatmap(gdf, summ_df, "감소%_하류통행", sel=(B, dv), height=360), use_container_width=True)
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
 _fig(4, "예산 × δ 전수 탐색. 왼쪽 칸의 색은 하류 전이위험 감소율(δ = 0 대비)이며, 진한 테두리는 예산선별 파레토 전환점(δ 하한), "

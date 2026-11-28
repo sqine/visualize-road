@@ -690,7 +690,7 @@ def delta_sweep(ctx: OptContext, B_won: float, deltas: list[float],
     return df
 
 
-def knee_delta(df: pd.DataFrame, col: str = "감소%_경계통행") -> float | None:
+def knee_delta(df: pd.DataFrame, col: str = "감소%_하류통행") -> float | None:
     """편익손실%–전이위험 감소% 곡선의 파레토 전환점 (Kneedle: 양 끝 현에서 가장 먼 점)."""
     d = df.dropna(subset=[col]).sort_values("δ")
     if len(d) < 3:
@@ -789,7 +789,7 @@ def grid_sweep(ctx: OptContext, budgets_won: list[float], deltas: list[float],
     return grid_finalize(pd.DataFrame(rows))
 
 
-def grid_summary(df: pd.DataFrame, col: str = "감소%_경계통행",
+def grid_summary(df: pd.DataFrame, col: str = "감소%_하류통행",
                  loss_cap: float = LOSS_CAP_PCT) -> pd.DataFrame:
     """예산선별 권장 δ 범위 — 하한 = 파레토 전환점, 상한 = 편익 손실 loss_cap% 이내 최대 δ."""
     rows = []

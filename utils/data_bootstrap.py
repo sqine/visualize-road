@@ -40,7 +40,7 @@ FILE_INFO: dict[str, dict] = {
     },
     "icing_zones.csv": {
         "size": "564KB",
-        "desc": "행정안전부 상습 결빙구간",
+        "desc": "결빙취약구간 (행정안전부 상습 결빙구간 자료)",
         "required": True,
     },
     "seoul_gu.geojson": {

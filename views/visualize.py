@@ -247,11 +247,11 @@ def _load_tier_risk_nodes() -> pd.DataFrame:
     return valid
 
 
-@st.cache_data(show_spinner="결빙구간 OSM 스냅 중...")
+@st.cache_data(show_spinner="결빙취약구간 OSM 스냅 중...")
 def _load_icing_snapped() -> list[dict]:
-    """결빙구간 → OSM 도로 라인에 스냅된 path 리스트.
+    """결빙취약구간 → OSM 도로 라인에 스냅된 path 리스트.
 
-    결빙구간 도로명이 OSM 도로와 매칭되고 거리 임계값 안에 있으면 OSM의
+    결빙취약구간 도로명이 OSM 도로와 매칭되고 거리 임계값 안에 있으면 OSM의
     실제 좌표열을 사용 (곡선 도로도 정확히 표현). 매칭 실패시 기점-종점 직선.
     """
     df_icing = _load_icing_seoul()
@@ -261,9 +261,9 @@ def _load_icing_snapped() -> list[dict]:
     return snap_icing_to_osm_paths(df_icing, feats, max_dist_m=600.0)
 
 
-@st.cache_data(show_spinner="결빙구간 데이터 처리 중...")
+@st.cache_data(show_spinner="결빙취약구간 데이터 처리 중...")
 def _load_icing_seoul() -> pd.DataFrame:
-    """결빙구간 CSV + 서울 자치구 공간조인 결과를 캐시."""
+    """결빙취약구간 CSV + 서울 자치구 공간조인 결과를 캐시."""
     csv_path = DATA_PATH / ICING_CSV
     if not csv_path.exists():
         return pd.DataFrame()
@@ -814,7 +814,7 @@ def build_foot_traffic_layer(
 def build_icing_layer(
     snapped: list[dict], selected_gus: list[str]
 ) -> pdk.Layer | None:
-    """상습 결빙구간 PathLayer.
+    """결빙취약구간 PathLayer.
 
     snapped: snap_icing_to_osm_paths의 결과. OSM 스냅된 path 또는 직선 fallback.
     선택된 자치구(기점/종점 둘 중 하나)에 속하는 구간만 표시.
@@ -900,7 +900,7 @@ def _tier_description(r: pd.Series, tag: str) -> str:
         f"<b>{tag}</b> — link {r['link_id']} ({r['dong']})"
         f"<br/>경사도: {r['slope_pct']:.2f}% · 미끄러짐 확률 P(MAA<θ) {r['risk']:.2f}"
         f"<br/>유동인구: {r['flow_sum']:.1f} · 기대 미끄러짐 {r['risk'] * r['flow_sum']:.1f}건"
-        f"<br/>공식 결빙취약구역: {'예' if r['icing'] else '아니오'}"
+        f"<br/>결빙취약구간: {'예' if r['icing'] else '아니오'}"
         f"<br/>열선설치(정밀): {'예' if r['heating_installed_precise'] else '아니오'}"
     )
 
@@ -968,9 +968,9 @@ def render_sidebar(df: pd.DataFrame) -> dict:
         value=True,
     )
     show_icing_layer = st.sidebar.checkbox(
-        "상습 결빙구간 (파랑)",
+        "결빙취약구간 (파랑)",
         value=True,
-        help="행정안전부 상습 결빙구간 데이터 중 서울 자치구 내부에 있는 구간만 표시.",
+        help="행정안전부 상습 결빙구간 자료 중 서울 자치구 내부에 있는 구간만 표시.",
     )
     show_heating_gap_layer = st.sidebar.checkbox(
         "위험군 골목길 & 열선 미설치 (사각지대)",
@@ -1166,7 +1166,7 @@ def render_map(df: pd.DataFrame, opts: dict, gu_metrics: pd.DataFrame) -> None:
             if ft_layer is not None:
                 layers.append(ft_layer)
 
-    # 상습 결빙구간 (OSM 스냅된 path)
+    # 결빙취약구간 (OSM 스냅된 path)
     if opts["show_icing_layer"]:
         snapped = _load_icing_snapped()
         ic = build_icing_layer(snapped, opts["selected_gus"])
@@ -1330,10 +1330,10 @@ def render_data_check(df: pd.DataFrame, opts: dict) -> None:
     if not ic.empty:
         snapped = _load_icing_snapped()
         sr = 100 * len({x["seg_id"] for x in snapped if x["snap"] == "osm"}) / max(len(ic), 1)
-        row("상습 결빙구간", ICING_CSV, "정상", f"서울 {len(ic):,}건 · {ic['length_km'].sum():,.1f} km",
+        row("결빙취약구간", ICING_CSV, "정상", f"서울 {len(ic):,}건 · {ic['length_km'].sum():,.1f} km",
             f"도로 라인 스냅 {sr:.1f}%", "결빙 레이어, 위험×결빙 표")
     else:
-        row("상습 결빙구간", ICING_CSV, "없음", "-", "-", "결빙 레이어")
+        row("결빙취약구간", ICING_CSV, "없음", "-", "-", "결빙 레이어")
 
     link_data = _load_road_link_data()
     if link_data:
@@ -1931,7 +1931,7 @@ def main() -> None:
                 "자치구 신고 연장(대형도로 포함)과 다를 수 있다."
             )
 
-    with st.expander("미끄러짐 위험 × 상습 결빙구간", expanded=False):
+    with st.expander("미끄러짐 위험 × 결빙취약구간", expanded=False):
         LS = _load_link_risk_stats()
         if LS is None:
             st.info("`data/seoul_links.parquet` 이 없어 계산할 수 없습니다.")
@@ -1941,14 +1941,14 @@ def main() -> None:
             labels = ["0–0.2", "0.2–0.4", "0.4–0.6", "0.6–0.8", "0.8–1.0"]
             tab = (g.assign(구간=pd.cut(g.risk, bins, right=False, labels=labels))
                     .groupby(["구간", "icing"], observed=False).len.sum().unstack(fill_value=0)
-                    .rename(columns={False: "일반 km", True: "결빙구간 km"}) / 1000).round(1)
+                    .rename(columns={False: "일반 km", True: "결빙취약구간 km"}) / 1000).round(1)
             tab = tab.reset_index().rename(columns={"구간": "P(MAA<θ)"})
             st.dataframe(tab, use_container_width=True, hide_index=True)
             ic = g[g.icing]
             gm = g[g.road_type == "골목길"]
             c1, c2, c3 = st.columns(3)
-            c1.metric("결빙구간 링크 평균 P(MAA<θ)", f"{ic.risk.mean():.3f}")
-            c2.metric("결빙구간 중 골목길 비율", f"{100*(ic.road_type=='골목길').mean():.1f}%")
+            c1.metric("결빙취약구간 링크 평균 P(MAA<θ)", f"{ic.risk.mean():.3f}")
+            c2.metric("결빙취약구간 중 골목길 비율", f"{100*(ic.road_type=='골목길').mean():.1f}%")
             c3.metric("위험군 골목길 중 결빙 지정", f"{100*gm[gm.steep].icing.mean():.1f}%")
             st.caption("발표자료 3·6쪽: 결빙취약구간 지정은 대형도로에 편중되고 경사 골목을 잘 잡지 못한다.")
 

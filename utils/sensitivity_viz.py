@@ -40,15 +40,15 @@ SEQ = "oranges"          # 단일 색상 순차 램프 (크기)
 
 METRICS = {
     "편익손실%": "편익 손실 (%)",
-    "감소%_경계통행": "전이위험 감소 (%, 경계 통행)",
-    "감소%_하류통행": "전이위험 감소 (%, 하류 통행)",
+    "감소%_하류통행": "하류 전이위험 감소 (%)",
+    "감소%_경계통행": "하류 전이위험 감소 (%, 경계 통행 기준)",
     "경사위험방지": "경사위험 방지 (건)",
     "위험경계": "위험경계 (곳)",
-    "전이위험_경계통행": "하류 전이위험 (경계 통행)",
-    "전이위험_하류통행": "하류 전이위험 (하류 통행)",
+    "전이위험_하류통행": "하류 전이위험",
+    "전이위험_경계통행": "하류 전이위험 (경계 통행 기준)",
 }
 TIP = ["예산억", "δ", "선정", "경사위험방지", "편익손실%", "위험경계",
-       "전이위험_경계통행", "감소%_경계통행", "전이위험_하류통행", "감소%_하류통행"]
+       "전이위험_경계통행", "감소%_하류통행", "전이위험_경계통행", "감소%_경계통행"]
 
 
 def _tips(df: pd.DataFrame) -> list:
@@ -67,7 +67,7 @@ def _marks(df: pd.DataFrame, summary: pd.DataFrame) -> pd.DataFrame:
     return d
 
 
-def heatmap(df: pd.DataFrame, summary: pd.DataFrame, metric: str = "감소%_경계통행",
+def heatmap(df: pd.DataFrame, summary: pd.DataFrame, metric: str = "감소%_하류통행",
             sel: tuple[float, float] | None = None, height: int | None = None) -> alt.Chart:
     d = _marks(df, summary)
     d["δ표시"] = d["δ"].map(lambda v: f"{v:g}")
@@ -96,7 +96,7 @@ def heatmap(df: pd.DataFrame, summary: pd.DataFrame, metric: str = "감소%_경�
     return alt.layer(*layers).properties(height=h)
 
 
-def fronts(df: pd.DataFrame, summary: pd.DataFrame, ycol: str = "전이위험_경계통행",
+def fronts(df: pd.DataFrame, summary: pd.DataFrame, ycol: str = "전이위험_하류통행",
            sel_B: float | None = None, height: int = 340) -> alt.Chart:
     """예산선별 파레토 프런트. x=편익, y=하류 전이위험(작을수록 좋음)."""
     d = _marks(df, summary).sort_values(["_B", "δ"])
@@ -146,8 +146,8 @@ def report_html(df: pd.DataFrame, summary: pd.DataFrame, meta: dict) -> str:
     """스크립트용 단독 HTML 보고서 (인터넷 연결 시 vega CDN으로 그린다)."""
     cur = meta.get("current_budget_eok")
     charts = alt.vconcat(
-        heatmap(df, summary, "감소%_경계통행").properties(
-            title="예산 × δ — 하류 전이위험 감소 (%, 경계 통행)  ·  진한 테두리 = 전환점(하한), 점선 = 상한(편익 5% 손실)",
+        heatmap(df, summary, "감소%_하류통행").properties(
+            title="예산 × δ — 하류 전이위험 감소 (%)  ·  진한 테두리 = 전환점(하한), 점선 = 상한(편익 5% 손실)",
             width=520),
         heatmap(df, summary, "편익손실%").properties(title="예산 × δ — 편익 손실 (%)", width=520),
         fronts(df, summary).properties(title="예산선별 파레토 프런트 (◆ = 전환점)", width=520),
