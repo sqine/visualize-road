@@ -350,10 +350,8 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
         q = st.columns(3)
         _metric(q[0], "경사위험 방지", f"{r['경사위험방지']:,.1f}",
                 f"현행 대비 {r['경사위험방지']/max(cur['benefit'],1e-9):.1f}배")
-        if key == "a":
-            _metric(q[1], "위험경계", f"{int(r['위험경계'])}곳", "δ = 0 기준")
-        else:
-            _metric(q[1], "위험경계", f"{int(r['위험경계'])}곳", good=f"{int(r['위험경계'] - r0['위험경계']):+d}곳")
+        _metric(q[1], "위험경계", f"{int(r['위험경계'])}곳",
+                good=f"{int(r['위험경계']) - cur['boundary']:+d}곳 (현행 {cur['boundary']}곳 대비)")
         _metric(q[2], "선정 구간", f"{int(r['선정'])}곳", f"{r['연장m']/1000:,.2f} km")
         ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.5), f"bg{key}"),
               _path_layer(_paths(G, geom, S, C_SEL, 6, "선정 구간"), f"sel{key}"),
