@@ -17,7 +17,7 @@ import streamlit as st
 
 TITLE = "열선 취약구역 확인 및 배치 시스템"
 
-st.set_page_config(page_title=TITLE, layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title=TITLE, layout="wide", initial_sidebar_state="collapsed")
 
 
 def _reload_changed_utils() -> None:
@@ -51,7 +51,7 @@ from utils import basemap as _bm  # noqa: E402  (재로드 뒤에 불러온다)
 
 demo = st.sidebar.toggle(
     "시연 모드", key="demo_mode",
-    value=os.environ.get("ROAD_APP_MODE", "").lower() == "demo",
+    value=os.environ.get("ROAD_APP_MODE", "demo").lower() != "analysis",   # 기본은 시연 모드
     help="켜면 성북구 4개 동의 현행 진단과 최적 배치(전략별 비교·민감도 분석 포함)만 보여 줍니다. "
          "미리 계산한 결과를 쓰므로 조작하면 바로 바뀝니다. 끄면 분석 화면으로 돌아갑니다.",
 )

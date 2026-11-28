@@ -66,12 +66,18 @@ CSS = """
 .ds-grid {display:grid; grid-template-columns:repeat(3, 1fr); gap:0.7rem; margin:0.6rem 0 0.9rem 0;}
 .ds-card {border:1px solid #E6E9EE; border-radius:8px; padding:0.75rem 0.85rem; background:#FFFFFF;}
 .ds-head {display:flex; justify-content:space-between; align-items:center; color:#2B3348; font-size:0.95rem;}
-.ds-badge {font-size:0.75rem; font-weight:600; padding:0.08rem 0.5rem; border-radius:10px;}
+.ds-badge {white-space:nowrap; flex-shrink:0; margin-left:0.4rem; font-size:0.75rem; font-weight:600; padding:0.08rem 0.5rem; border-radius:10px;}
 .ds-badge.ok {background:#E6F4EA; color:#1E7B3A;}
 .ds-badge.need {background:#FDECE6; color:#B4401F;}
 .ds-body {color:#2B3348; font-size:0.84rem; margin:0.35rem 0 0.45rem 0;}
 .ds-src {color:#8A93A3; font-size:0.76rem; line-height:1.5;}
 .ds-src a {color:#C23B22; text-decoration:none; font-weight:600;}
+.sb-badges {margin:-0.35rem 0 0.75rem 0.1rem;}
+.sb-badge {display:inline-block; font-size:0.74rem; padding:0.06rem 0.5rem; margin:0.12rem 0.25rem 0 0;
+           border-radius:10px; background:#EEF1F5; color:#2B3348;}
+.sb-badge.ok {background:#E6F4EA; color:#1E7B3A;}
+.sb-badge.need {background:#FDECE6; color:#B4401F;}
+.sb-badge.on {background:#FBE3DC; color:#A3361B; font-weight:600;}
 .rp-src {color:#8A93A3; font-size:0.8rem; line-height:1.6; border-top:1px solid #E6E9EE; padding-top:0.8rem; margin-top:2rem;}
 </style>
 """
@@ -441,11 +447,42 @@ def _go(ph):
     st.session_state["demo_phase"] = ph
 
 
+def _sidebar_steps():
+    """사이드바 — 단계 버튼과 현재 선택 배지."""
+    rgv = _region(rgu, rdongs, rpreset)
+    lv = rgv["av"]["level"]
+    short = "성북구 4개 동" if rpreset else rlabel
+    sc = st.session_state.get("demo_sc", "S1 · 재배치 (예산 동결, δ = 4)")
+    if sc.startswith("직접"):
+        bsel, dsel = st.session_state.get("demo_B"), st.session_state.get("demo_d")
+        opt = [f"{bsel/1e8:,.2f}억" if bsel else "예산 -", f"δ = {dsel:g}" if dsel is not None else "δ -", "직접 조정"]
+    elif sc.startswith("S2"):
+        opt = ["S2 · 효율 최대", f"{1.3 * cur['spent_won']/1e8:,.2f}억", "δ = 5"]
+    else:
+        opt = ["S1 · 재배치", f"{cur['spent_won']/1e8:,.2f}억", "δ = 4"]
+    badges = {
+        PHASES[0]: [(short, "on"), ("자료 완비", "ok") if lv >= 2 else ("유동인구 필요", "need") if lv == 1
+                    else ("경사 자료 필요", "need")],
+        PHASES[1]: [(f"경계쌍 {rgv['boundary']}곳", ""), (f"현행 열선 {rgv['length_m']/1000:,.2f} km", "")],
+        PHASES[2]: [(b, "") for b in opt] if rpreset else [("발표 대상지만", "need")],
+    }
+    with st.sidebar:
+        st.markdown("**시연 단계**")
+        for i, ph in enumerate(PHASES):
+            st.button(ph, key=f"sb_nav_{i}", on_click=_go, args=(ph,), use_container_width=True,
+                      type="primary" if phase == ph else "secondary")
+            st.markdown("<div class='sb-badges'>" + "".join(
+                f"<span class='sb-badge {c}'>{t}</span>" for t, c in badges[ph]) + "</div>", unsafe_allow_html=True)
+
+
+_sidebar_steps()
+
+
 # ── ⓪ 대상 지역 ──────────────────────────────────────────────────────
 DATA_SOURCES = [
     ("현행 열선", "heat", "서울특별시 자치구별 도로열선 설치 현황 (공공누리 4유형)",
      "서울 열린데이터광장", "https://data.seoul.go.kr/dataList/OA-22584/F/1/datasetView.do"),
-    ("경사도 · 표고", "slope", "수치지형도 1:1,000 등고선·표고점 (국토지리정보원·서울특별시)",
+    ("경사도", "slope", "수치지형도 1:1,000 등고선·표고점 (국토지리정보원·서울특별시)",
      "국토정보플랫폼", "https://map.ngii.go.kr"),
     ("유동인구", "flow", "10 m 도로구간별 추정 유동인구 B030 (빅데이터캠퍼스 반출 승인 필요)",
      "서울시 빅데이터캠퍼스", "https://bigdata.seoul.go.kr"),
@@ -453,8 +490,8 @@ DATA_SOURCES = [
 
 if phase == PHASES[0]:
     L0, E0, geom0, polys0, flow0, dong0, cat = _base()
-    _, mid, _ = st.columns([1, 2.4, 1])
-    with mid:
+    left, right = st.columns([1.15, 1], gap="large")
+    with left:
         mode = st.radio("대상 지역", ["발표 대상지 (성북구 4개 동)", "다른 지역"], horizontal=True,
                         index=0 if rpreset else 1, key="demo_mode_r")
         if mode.startswith("발표"):
@@ -488,21 +525,6 @@ if phase == PHASES[0]:
             for name, key, desc, site, url in DATA_SOURCES)
         st.markdown(f"<div class='ds-grid'>{cards}</div>", unsafe_allow_html=True)
 
-        out = _outline(*sel)
-        gu_polys, _ = basemap._gu_rows()
-        lay = [pdk.Layer("PolygonLayer", gu_polys, id="r-gu", get_polygon="polygon", filled=False, stroked=True,
-                         get_line_color=[120, 130, 150, 230], line_width_min_pixels=1.2),
-               pdk.Layer("PolygonLayer", [{"polygon": r} for r in out], id="r-sel", get_polygon="polygon",
-                         filled=True, stroked=True, get_fill_color=[224, 103, 74, 90],
-                         get_line_color=[194, 59, 34, 255], line_width_min_pixels=2)]
-        view = pdk.ViewState(latitude=37.5636, longitude=126.9869, zoom=9.6)
-        if basemap.is_offline(st.session_state):
-            st.pydeck_chart(pdk.Deck(layers=basemap.offline_layers(labels=False) + lay, initial_view_state=view,
-                                     map_provider=None, map_style=None, height=300), use_container_width=True)
-        else:
-            st.pydeck_chart(pdk.Deck(layers=lay, initial_view_state=view, map_provider="carto",
-                                     map_style=pdk.map_styles.CARTO_LIGHT, height=300), use_container_width=True)
-
         if av["level"] >= 2:
             st.button("현행 진단으로 →", type="primary", on_click=_go, args=(PHASES[1],), use_container_width=True)
         elif av["level"] == 1:
@@ -511,6 +533,23 @@ if phase == PHASES[0]:
             st.button("현행 진단만 보기", on_click=_go, args=(PHASES[1],), use_container_width=True)
         else:
             st.error("**경사·표고 자료가 필요합니다.** 위 링크에서 수치지형도를 받아 경사를 계산해야 진단할 수 있습니다.")
+
+    with right:
+        out = _outline(*sel)
+        gu_polys, _ = basemap._gu_rows()
+        lay = [pdk.Layer("PolygonLayer", gu_polys, id="r-gu", get_polygon="polygon", filled=False, stroked=True,
+                         get_line_color=[120, 130, 150, 230], line_width_min_pixels=1.2),
+               pdk.Layer("PolygonLayer", [{"polygon": r} for r in out], id="r-sel", get_polygon="polygon",
+                         filled=True, stroked=True, get_fill_color=[224, 103, 74, 90],
+                         get_line_color=[194, 59, 34, 255], line_width_min_pixels=2)]
+        view = pdk.ViewState(latitude=37.5636, longitude=126.9869, zoom=9.75)
+        if basemap.is_offline(st.session_state):
+            st.pydeck_chart(pdk.Deck(layers=basemap.offline_layers(labels=False) + lay, initial_view_state=view,
+                                     map_provider=None, map_style=None, height=460), use_container_width=True)
+        else:
+            st.pydeck_chart(pdk.Deck(layers=lay, initial_view_state=view, map_provider="carto",
+                                     map_style=pdk.map_styles.CARTO_LIGHT, height=460), use_container_width=True)
+
     st.stop()
 
 # ── ① 현행 진단 (선택한 지역) ─────────────────────────────────────────
