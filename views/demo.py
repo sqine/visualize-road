@@ -35,6 +35,8 @@ C_BND = [33, 41, 66]        # 경계쌍 — 위험(빨강 계열)·열선(파랑
 C_DONG = [80, 90, 110, 170]
 #: 경계쌍 현장 사진 — 하류 구간 link_id 이름으로 넣으면 시연 화면에 함께 표시된다 (예: 33021.jpg)
 PHOTO_DIR = APP_ROOT / "docs" / "demo_photos"
+#: 설치 단가 상한 — 용산구 2026년 도로 열선 8곳 1.3 km 16억 원(서울신문 2026.2.27)
+UNIT_HIGH_WON = 16e8 / 1300
 INK = "#2B3348"
 PLAN_COLORS = {"현행 실제": "#5B8DEF", "경사 기준": "#C9CFD8", "통행량 기준": "#AEB6C2",
                "위험×통행량": "#7D8796", "제안": "#E0674A"}
@@ -357,6 +359,19 @@ if phase == PHASES[0]:
                                     f"<a href='{r['로드뷰']}' target='_blank'>로드뷰</a></div>", unsafe_allow_html=True)
             else:
                 st.caption(f"현장 사진을 docs/demo_photos/에 하류 구간 번호 이름(예: {tbl['하류 구간'].iloc[0]}.jpg)으로 넣으면 여기에 표시됩니다.")
+    # ── 2. 전면 설치 시 규모 ────────────────────────────────────────
+    st.header("2. 위험군 골목길 전면 설치 시")
+    un = steep[~steep.heat]
+    un_m = float(un.length_m.sum())
+    cur_m = float(cur["length_m"]) or 1.0
+    lo_won, hi_won = un_m * R.M.COST_PER_M, un_m * UNIT_HIGH_WON
+    k3 = st.columns(4)
+    _metric(k3[0], "현행 열선 대비 길이", f"{un_m / cur_m:.1f}배", f"현행 골목 열선 {cur_m/1000:,.2f} km")
+    _metric(k3[1], "열선 미설치 위험군 골목길", f"{un_m/1000:,.1f} km", f"{len(un):,}구간")
+    _metric(k3[2], "설치비 (추정)", f"{lo_won/1e8:,.0f}억 ~ {hi_won/1e8:,.0f}억",
+            f"m당 {R.M.COST_PER_M/1e4:,.0f}만 ~ {UNIT_HIGH_WON/1e4:,.0f}만 원")
+    _metric(k3[3], "연간 전기료 (추정)", f"{un_m / 1700 * 0.4:,.1f}억", "1.7 km당 4천만 원")
+    _tbl(1, "단가: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로) ~ 용산구 2026년 사업 1.3 km 16억 원(서울신문). 전기료: 1.7 km당 연 4천만 원(은평시민신문 2023).")
     st.stop()
 
 if gdf is None:
@@ -364,7 +379,7 @@ if gdf is None:
     st.stop()
 
 # ── 2. 최적 배치 ─────────────────────────────────────────────────────
-st.header("2. 최적 배치")
+st.header("3. 최적 배치")
 budgets = sorted(gdf["_B"].unique())
 curB = min(budgets, key=lambda b: abs(b - cur["spent_won"]))
 s2B = min(budgets, key=lambda b: abs(b - 1.3 * cur["spent_won"]))
@@ -406,7 +421,7 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
 _fig(2, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류, 삼각형 = 흐름 방향")
 
 # ── 3. 전략별 비교 ───────────────────────────────────────────────────
-st.header("3. 전략별 비교")
+st.header("4. 전략별 비교")
 rows = [_row("현행 실제", cur), *_greedy_rows(float(B)),
         _grid_row("위험×통행량", r0, ctx), _grid_row(f"제안 δ = {dv:g}", r1, ctx)]
 tb = pd.DataFrame(rows)
@@ -419,7 +434,7 @@ show = tb.assign(**{
     "하류 전이위험": tb["하류 전이위험"].map(fmt1),
 })
 st.dataframe(show, hide_index=True, use_container_width=True)
-_tbl(1, f"예산 {B/1e8:,.2f}억, 선정 기준별 결과 (경사·통행량 기준은 값이 큰 순으로 예산까지 선정)")
+_tbl(2, f"예산 {B/1e8:,.2f}억, 선정 기준별 결과 (경사·통행량 기준은 값이 큰 순으로 예산까지 선정)")
 tb["색"] = tb["선정 기준"].map(lambda s: next((k for k in PLAN_COLORS if s.startswith(k)), "제안"))
 order = list(tb["선정 기준"])
 colr = alt.Color("색:N", scale=alt.Scale(domain=list(PLAN_COLORS), range=list(PLAN_COLORS.values())), legend=None)
@@ -435,7 +450,7 @@ for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]
 _fig(3, "선정 기준별 경사위험 방지(왼쪽)와 위험경계(오른쪽)")
 
 # ── 4. 민감도 분석 ───────────────────────────────────────────────────
-st.header("4. 민감도 분석")
+st.header("5. 민감도 분석")
 lo, up = summ.at[B, "하한δ"], summ.at[B, "상한δ"]
 k4 = st.columns(4)
 _metric(k4[0], "δ 하한 (파레토 전환점)", f"{lo:g}", f"예산 {B/1e8:,.2f}억")
