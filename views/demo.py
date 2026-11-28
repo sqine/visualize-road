@@ -306,6 +306,26 @@ def _bounds(ctx, S) -> list[tuple]:
     return [(i, j) for (i, j) in ctx.D_all if i in S and j not in S]
 
 
+@st.dialog("경계쌍 하류 현장", width="large")
+def _boundary_popup(o: dict):
+    """지도에서 누른 경계쌍 — 로드뷰 사진과 수치."""
+    st.markdown(f"**{o['dong']}** · 구간 {o['lid']}")
+    f = _photo_file(o["lid"])
+    if f is not None:
+        st.image(str(f), use_container_width=True)
+        if o["lid"] in PHOTO_NOTE:
+            st.caption(PHOTO_NOTE[o["lid"]])
+    else:
+        st.info("이 지점은 현장 사진이 없습니다.")
+    c = st.columns(3)
+    _metric(c[0], "낙차", f"{o['drop']} m", "상류 열선 구간 → 하류")
+    _metric(c[1], "하류 경사", "-" if o["slope"] is None else f"{o['slope']}%")
+    _metric(c[2], "미끄러질 확률", "-" if o["risk"] is None else f"{o['risk']}")
+    st.link_button("카카오맵 로드뷰에서 보기",
+                   f"https://map.kakao.com/link/roadview/{o['lat']:.6f},{o['lon']:.6f}",
+                   use_container_width=True)
+
+
 def _metric(col, label, value, note=None, good=None):
     """보고서용 수치. note 는 설명 문구(화살표 없음), good 은 증감 표시(줄면 초록)."""
     if good is not None:
@@ -431,25 +451,12 @@ if phase == PHASES[0]:
     sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
     if sel:
         o = sel[0]
-        f = _photo_file(o["lid"])
-        c1, c2 = st.columns([1.6, 1])
-        with c1:
-            if f is not None:
-                st.image(str(f), use_container_width=True)
-                if o["lid"] in PHOTO_NOTE:
-                    st.caption(PHOTO_NOTE[o["lid"]])
-            else:
-                st.info("이 지점은 현장 사진이 없습니다.")
-        with c2:
-            st.markdown(f"**경계쌍 하류 · {o['dong']}** (구간 {o['lid']})")
-            _metric(st, "낙차", f"{o['drop']} m", "상류 열선 구간 → 하류")
-            _metric(st, "하류 경사", "-" if o["slope"] is None else f"{o['slope']}%",
-                    "미끄러질 확률 " + ("-" if o["risk"] is None else f"{o['risk']}"))
-            st.link_button("카카오맵 로드뷰에서 보기",
-                           f"https://map.kakao.com/link/roadview/{o['lat']:.6f},{o['lon']:.6f}",
-                           use_container_width=True)
+        if st.session_state.get("_shown_bnd") != o["lid"]:    # 같은 원을 다시 그릴 때마다 열리지 않게
+            st.session_state["_shown_bnd"] = o["lid"]
+            _boundary_popup(o)
     else:
-        st.caption("남색 원에 마우스를 올리면 현장 사진이 보이고, 누르면 아래에 크게 열립니다.")
+        st.session_state.pop("_shown_bnd", None)
+        st.caption("남색 원에 마우스를 올리면 현장 사진이 보이고, 누르면 사진과 수치가 창으로 열립니다.")
 
     # ── 2. 전면 설치 시 규모 ────────────────────────────────────────
     st.header("2. 위험군 골목길 전면 설치 시")
