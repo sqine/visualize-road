@@ -49,18 +49,16 @@ _reload_changed_utils()
 
 from utils import basemap as _bm  # noqa: E402  (재로드 뒤에 불러온다)
 
-demo = st.sidebar.toggle(
-    "시연 모드", key="demo_mode",
-    value=os.environ.get("ROAD_APP_MODE", "demo").lower() != "analysis",   # 기본은 시연 모드
-    help="켜면 성북구 4개 동의 현행 진단과 최적 배치(전략별 비교·민감도 분석 포함)만 보여 줍니다. "
-         "미리 계산한 결과를 쓰므로 조작하면 바로 바뀝니다. 끄면 분석 화면으로 돌아갑니다.",
-)
-st.sidebar.radio(
-    "배경 지도", _bm.CHOICES, key="basemap",
-    index=1 if os.environ.get("ROAD_APP_BASEMAP", "").lower() == "offline" else 0,
-    help="기본 지도는 인터넷에서 지도 타일을 받아 옵니다. 인터넷이 안 되면 "
-         "'간단'을 고르세요. 저장소의 자치구 경계와 이름만으로 배경을 그립니다.",
-)
+# 설정 — 시연/분석 전환과 배경 지도. 위젯 값은 key 로 세션에 남는다.
+st.session_state.setdefault("demo_mode", os.environ.get("ROAD_APP_MODE", "demo").lower() != "analysis")
+st.session_state.setdefault("basemap", _bm.OFFLINE if os.environ.get("ROAD_APP_BASEMAP", "").lower() == "offline"
+                            else _bm.ONLINE)
+with st.sidebar.expander("설정", expanded=False):
+    st.toggle("시연 모드", key="demo_mode",
+              help="켜면 시연 화면(대상 지역 · 현행 진단 · 최적 배치)만 보입니다. 끄면 분석 화면으로 바뀝니다.")
+    st.radio("배경 지도", _bm.CHOICES, key="basemap",
+             help="기본 지도는 인터넷에서 지도 타일을 받아 옵니다. 인터넷이 안 되면 '간단'을 고르세요.")
+demo = st.session_state["demo_mode"]
 
 if demo:
     # 시연은 한 화면만 — 페이지가 하나면 왼쪽 메뉴 목록이 숨는다. 설명(README)은 GitHub에서 본다.

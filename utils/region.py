@@ -705,6 +705,45 @@ def knee_delta(df: pd.DataFrame, col: str = "감소%_하류통행") -> float | N
 
 
 # ══════════════════════════════════════════════════════════════════════
+# 추가 설치 — 현행 열선은 그대로 두고 예산만큼 새 구간을 더한다
+# ══════════════════════════════════════════════════════════════════════
+def solve_addition(ctx: OptContext, B_add_won: float, delta: float,
+                   time_limit: float | None = 30) -> dict:
+    """기존 열선 H 를 x=1 로 고정한 추가 설치 MILP.
+
+        max  Σ_{i∈후보} risk_i·flow_i·x_i − δ Σ_(i,j)∈D w_ij·b_ij
+        s.t. Σ ℓ_i·c·x_i ≤ B_add,   b_ij ≥ x_i − x_j   (x_h = 1, h∈H)
+
+    w_ij 는 하류 risk_j·flow_j (발표 표의 하류 전이위험과 같은 기준). 기존 열선 바로 아래의
+    미설치 구간을 이어서 깔면 현행 경계쌍이 닫히므로 δ 가 클수록 그쪽을 먼저 고른다.
+    """
+    import pulp
+    G, cand = ctx.G, list(ctx.cand)
+    H = set(M.installed_links(G, golmok_only=True))
+    cs = set(cand)
+    risk, flow = ctx.risk, ctx.flow
+    ln = {n: (G.nodes[n].get("length_m") or 0.0) for n in cand}
+    D = [(i, j) for (i, j) in M.direction_set(G, list(cs | H), ctx.cfg.h_min) if j not in H]
+    pen = {k: risk[k[1]] * flow[k[1]] for k in D}
+    p = pulp.LpProblem("addition", pulp.LpMaximize)
+    x = {n: pulp.LpVariable(f"x{n}", cat="Binary") for n in cand}
+    b = {k: pulp.LpVariable("b%s_%s" % k, lowBound=0, upBound=1) for k in D}
+    xi = lambda n: 1 if n in H else x[n]          # noqa: E731
+    p += (pulp.lpSum(risk[n] * flow[n] * x[n] for n in cand)
+          - delta * pulp.lpSum(pen[k] * b[k] for k in D))
+    p += pulp.lpSum(ln[n] * ctx.cfg.cost_per_m * x[n] for n in cand) <= B_add_won
+    for (i, j) in D:
+        p += b[(i, j)] >= (xi(i) - (x[j] if j in cs else 0))
+    p.solve(pulp.PULP_CBC_CMD(msg=0, timeLimit=time_limit) if time_limit else pulp.PULP_CBC_CMD(msg=0))
+    new = {n for n in cand if x[n].value() and x[n].value() > 0.5}
+    tot = plan_metrics(ctx, H | new, B_add_won)
+    base = plan_metrics(ctx, H, 0.0)
+    return {"new": new, "existing": H, "total": tot, "base": base,
+            "add_len_m": sum(ln[n] for n in new), "add_won": sum(ln[n] for n in new) * ctx.cfg.cost_per_m,
+            "add_benefit": tot["benefit"] - base["benefit"]}
+
+
+# ══════════════════════════════════════════════════════════════════════
 # 예산 × δ 전수 탐색 (발표자료 11쪽 민감도 분석)
 # ══════════════════════════════════════════════════════════════════════
 #: 사전계산 결과 — scripts/run_sensitivity_grid.py 가 만든다
