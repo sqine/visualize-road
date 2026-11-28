@@ -29,6 +29,7 @@ import pandas as pd  # noqa: E402
 import pydeck as pdk  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from utils import basemap  # noqa: E402
 from utils import milp as M  # noqa: E402
 from utils import region as R  # noqa: E402
 from utils.data_bootstrap import extract_archive_to, save_uploaded_to  # noqa: E402
@@ -146,7 +147,12 @@ def _deck(G, layers) -> pdk.Deck:
     zoom = float(np.clip(np.log2(0.9 / span) + 8.4, 11, 17))
     tip = {"html": "<b>{lid}</b> {tag}<br/>{dong} · 경사 {slope}% · 통행 {flow} · {len} m",
            "style": {"fontSize": "12px"}}
-    return pdk.Deck(layers=[l for l in layers if l is not None],
+    layers = [l for l in layers if l is not None]
+    if basemap.is_offline(st.session_state):   # 인터넷 없이 쓰는 간단 배경
+        return pdk.Deck(layers=basemap.offline_layers() + layers,
+                        initial_view_state=pdk.ViewState(latitude=lat, longitude=lon, zoom=zoom),
+                        map_provider=None, map_style=None, tooltip=tip)
+    return pdk.Deck(layers=layers,
                     initial_view_state=pdk.ViewState(latitude=lat, longitude=lon, zoom=zoom),
                     map_provider="carto", map_style=pdk.map_styles.CARTO_LIGHT,
                     tooltip=tip)

@@ -1,9 +1,12 @@
 """설명 — 저장소 README.md 를 그대로 보여준다.
 
-README 의 상대경로 이미지(docs/images/…)는 로컬 파일이 있으면 그 자리에 st.image 로,
-표 안의 이미지는 GitHub 원본 주소로 바꿔 표시한다.
+README 의 상대경로 이미지(docs/images/…)는 모두 저장소 안의 파일로 그린다.
+한 줄짜리 이미지는 st.image 로, 표 안의 이미지는 data URI 로 넣어 인터넷 없이도 보인다.
+로컬 파일이 없을 때만 GitHub 원본 주소를 쓴다.
 """
 
+import base64
+import mimetypes
 import re
 from pathlib import Path
 
@@ -27,9 +30,18 @@ text = readme.read_text(encoding="utf-8")
 buf: list[str] = []
 
 
+@st.cache_data(show_spinner=False)
+def _data_uri(rel: str) -> str:
+    p = APP / rel
+    if not p.exists():
+        return RAW + rel
+    mime = mimetypes.guess_type(p.name)[0] or "image/png"
+    return f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+
+
 def flush() -> None:
     if buf:
-        md = re.sub(r"\]\((docs/images/[^)]+)\)", lambda m: f"]({RAW}{m.group(1)})", "\n".join(buf))
+        md = re.sub(r"\]\((docs/images/[^)]+)\)", lambda m: f"]({_data_uri(m.group(1))})", "\n".join(buf))
         st.markdown(md, unsafe_allow_html=False)
         buf.clear()
 

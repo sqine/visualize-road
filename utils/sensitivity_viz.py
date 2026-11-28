@@ -1,4 +1,4 @@
-"""예산 × δ 이중 탐색 그림 — 앱(pages/optimize.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
+"""예산 × δ 이중 탐색 그림 — 앱(views/optimize.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
 
 세 그림
 -------
@@ -9,8 +9,28 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import altair as alt
 import pandas as pd
+
+#: 보고서에 넣을 차트 라이브러리 (인터넷 없이 열리도록) — viz/vendor/README.md
+VENDOR = Path(__file__).resolve().parent.parent / "viz" / "vendor"
+_CDN_SCRIPT = re.compile(
+    r'<script type="text/javascript" src="https://cdn\.jsdelivr\.net/npm/(vega(?:-lite|-embed)?)@[^"]*"></script>')
+
+
+def _inline_vendor(head: str) -> tuple[str, bool]:
+    """CDN script 태그를 viz/vendor 의 파일 내용으로 바꾼다. 하나라도 없으면 CDN을 그대로 둔다."""
+    names = _CDN_SCRIPT.findall(head)
+    files = {n: VENDOR / f"{n}.min.js" for n in names}
+    if not names or not all(f.exists() for f in files.values()):
+        return head, False
+    def sub(m):
+        js = files[m.group(1)].read_text(encoding="utf-8").replace("</script", "<\\/script")
+        return f"<script>{js}</script>"
+    return _CDN_SCRIPT.sub(sub, head), True
 
 INK = "#2B3348"
 MUTED = "#9AA5B4"
@@ -140,6 +160,7 @@ def report_html(df: pd.DataFrame, summary: pd.DataFrame, meta: dict) -> str:
     chart_html = charts.to_html()
     body = chart_html.split("<body>", 1)[1].rsplit("</body>", 1)[0] if "<body>" in chart_html else chart_html
     headpart = chart_html.split("<head>", 1)[1].split("</head>", 1)[0] if "<head>" in chart_html else ""
+    headpart, inlined = _inline_vendor(headpart)
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <title>예산 × δ 이중 탐색 결과</title>{headpart}
 <style>body{{font-family:-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:{INK};max-width:980px;margin:32px auto;padding:0 20px}}
@@ -148,6 +169,7 @@ th{{text-align:left;color:#5B6576;font-weight:600}}h1{{font-size:20px}}h2{{font-
 <h1>예산 × δ 이중 탐색 결과</h1>
 <p>이 파일은 <code>scripts/run_sensitivity_grid.py</code>가 만든 보고서입니다. 같은 폴더의 <code>sensitivity_grid.parquet</code>를
 앱의 최적배치 → MILP → 이중 탐색 탭에 올리면 칸을 골라 지도에서 배치를 볼 수 있습니다.</p>
+<p style="color:#5B6576;font-size:12px">{"차트 라이브러리를 파일 안에 넣어 두어 인터넷 없이도 열립니다." if inlined else "차트를 그리려면 인터넷 연결이 필요합니다(viz/vendor 파일 없음)."}</p>
 <h2>계산 조건</h2><table>{head}</table>
 {body}
 <h2>예산별 권장 δ</h2>{tbl}

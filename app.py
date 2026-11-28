@@ -3,9 +3,9 @@
     streamlit run app.py
 
 페이지
-    pages/visualize.py  시각화 (서울 전역 열선 현황 · 골목길 미끄러짐 위험 · 기대 미끄러짐)
-    pages/optimize.py   최적배치 (지역 데이터 점검 · 위험구간 · MILP 예산/δ 탐색)
-    pages/guide.py      설명 (README.md 렌더링 + GitHub 링크)
+    views/visualize.py  시각화 (서울 전역 열선 현황 · 골목길 미끄러짐 위험 · 기대 미끄러짐)
+    views/optimize.py   최적배치 (지역 데이터 점검 · 위험구간 · MILP 예산/δ 탐색)
+    views/guide.py      설명 (README.md 렌더링 + GitHub 링크)
 """
 
 import importlib
@@ -46,11 +46,20 @@ def _reload_changed_utils() -> None:
 
 _reload_changed_utils()
 
+from utils import basemap as _bm  # noqa: E402  (재로드 뒤에 불러온다)
+
+st.sidebar.radio(
+    "배경 지도", _bm.CHOICES, key="basemap",
+    index=1 if os.environ.get("ROAD_APP_BASEMAP", "").lower() == "offline" else 0,
+    help="기본 지도는 인터넷에서 지도 타일을 받아 옵니다. 인터넷이 안 되면 "
+         "'간단'을 고르세요. 저장소의 자치구 경계와 이름만으로 배경을 그립니다.",
+)
+
 nav = st.navigation({
     TITLE: [
-        st.Page("pages/visualize.py", title="시각화", url_path="visualize", default=True),
-        st.Page("pages/optimize.py", title="최적배치", url_path="optimize"),
-        st.Page("pages/guide.py", title="설명", url_path="guide"),
+        st.Page("views/visualize.py", title="시각화", url_path="visualize", default=True),
+        st.Page("views/optimize.py", title="최적배치", url_path="optimize"),
+        st.Page("views/guide.py", title="설명", url_path="guide"),
     ]
 })
 nav.run()

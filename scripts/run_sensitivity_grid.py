@@ -44,7 +44,7 @@ DEFAULT_DELTAS = "0,0.25,0.5,0.75,1,1.5,2,3,4,5,7,10,12"
 
 
 def build_ctx(a: argparse.Namespace):
-    """앱(pages/optimize.py)과 같은 순서로 지역 그래프와 최적화 문맥을 만든다."""
+    """앱(views/optimize.py)과 같은 순서로 지역 그래프와 최적화 문맥을 만든다."""
     roots = [Path(a.data_root)]
     files = R.find_seoul_files(roots)
     if not files["seoul_links.parquet"] or not files["seoul_edges.parquet"]:

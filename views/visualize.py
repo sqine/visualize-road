@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import re
+
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
@@ -41,6 +43,7 @@ from utils.foot_traffic import (
     aggregate_by_link,
     load_foot_traffic_csv,
 )
+from utils import basemap
 from utils.risk import MAA_OBS_COUNTS, obs_risk
 from utils.data_loader import (
     aggregate_by_gu,
@@ -328,6 +331,36 @@ def build_satellite_layer(opacity: float = 0.85) -> pdk.Layer:
         opacity=opacity,
         pickable=False,
     )
+
+
+_TIP_TAG = re.compile(r"</?(?:b|i|strong|em|span|div|small|u)\b[^>]*>", re.I)
+_TIP_BR = re.compile(r"<br\s*/?>", re.I)
+
+
+def _split_tooltips(layers) -> None:
+    """각 행의 description(HTML 조각)을 tip_title·tip_body(순수 텍스트, 줄바꿈 \\n)로 나눈다.
+
+    Streamlit 1.4x 부터 pydeck tooltip 에 끼워 넣는 값은 HTML 이 이스케이프되어
+    '<b>은평구' 처럼 태그가 그대로 보인다. 서식은 템플릿에 두고 값은 텍스트로만 넘긴다.
+    """
+    for ly in layers:
+        rows = getattr(ly, "data", None)
+        if not isinstance(rows, list):
+            continue
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            d = r.get("description")
+            if not isinstance(d, str) or not d:
+                r.setdefault("tip_title", ""); r.setdefault("tip_body", "")
+                continue
+            m = re.match(r"\s*<b>(.*?)</b>(.*)\Z", d, re.S | re.I)
+            title, rest = (m.group(1), m.group(2)) if m else ("", d)
+            body = _TIP_TAG.sub("", _TIP_BR.sub("\n", rest)).strip("\n")
+            title = _TIP_TAG.sub("", title).strip()
+            if not title:                       # 굵은 제목이 없으면 첫 줄을 제목으로
+                title, _, body = body.partition("\n")
+            r["tip_title"], r["tip_body"] = title, body.lstrip()
 
 
 def build_gu_choropleth_layer(gj: dict, gu_metrics: pd.DataFrame, metric_col: str) -> pdk.Layer:
@@ -1179,24 +1212,32 @@ def render_map(df: pd.DataFrame, opts: dict, gu_metrics: pd.DataFrame) -> None:
         bearing=0,
     )
 
-    # 모든 레이어가 description 필드를 직접 만들어 넣어둠 → 통합 tooltip 한 줄
+    # 모든 레이어가 description 필드를 직접 만들어 넣어둠 → 제목/본문으로 나눠 템플릿에 꽂는다.
+    # (Streamlit 은 tooltip 값 안의 HTML 을 이스케이프하므로 <b>·<br/> 는 템플릿에만 둔다)
+    _split_tooltips(layers)
     tooltip = {
-        "html": "{description}",
+        "html": "<b>{tip_title}</b><br/>{tip_body}",
         "style": {
             "backgroundColor": "rgba(20,20,20,0.88)",
             "color": "white",
             "fontSize": "12px",
             "padding": "8px 10px",
+            "whiteSpace": "pre-line",
         },
     }
 
     # 위성영상이 켜져있으면 underlying basemap 제거 (이중 표시 방지)
-    map_style = None if opts["show_satellite"] else "light"
+    # 인터넷 없이 쓰는 간단 배경 (app.py 사이드바 '배경 지도')
+    offline_bg = basemap.is_offline(st.session_state) and not opts["show_satellite"]
+    if offline_bg:
+        layers[:0] = basemap.offline_layers()
+    map_style = None if (opts["show_satellite"] or offline_bg) else "light"
     deck = pdk.Deck(
         layers=layers,
         initial_view_state=view_state,
         tooltip=tooltip,
         map_style=map_style,
+        **({"map_provider": None} if offline_bg else {}),
     )
     st.pydeck_chart(deck, use_container_width=True)
 
