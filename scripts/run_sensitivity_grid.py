@@ -1,11 +1,11 @@
-"""예산 × δ 이중 탐색 (발표자료 11쪽 민감도 분석) — 앱 밖에서 미리 계산한다.
+"""예산 × δ 전수 탐색 (발표자료 11쪽 민감도 분석) — 앱 밖에서 미리 계산한다.
 
 칸 하나가 MILP(δ>0이면 MSA 반복)라서 격자가 커지면 웹 요청 안에서 돌리기 어렵다.
 이 스크립트로 계산해 두면 앱은 결과 파일을 읽어 그리기만 한다.
 
 산출 (기본 data/)
 -----------------
-    sensitivity_grid.parquet   칸별 지표와 선정 링크 — 앱의 '이중 탐색' 탭에 올린다
+    sensitivity_grid.parquet   칸별 지표와 선정 링크 — 앱의 '전수 탐색' 탭에 올린다
     sensitivity_grid.json      계산 조건 (앱이 현재 설정과 같은지 비교)
     sensitivity_grid.html      그림 보고서 (브라우저로 바로 열림)
 
@@ -87,7 +87,7 @@ def budget_grid(ctx, a) -> list[float]:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="예산 × δ 이중 탐색 사전계산")
+    p = argparse.ArgumentParser(description="예산 × δ 전수 탐색 사전계산")
     p.add_argument("--gu", help="자치구 (생략하면 발표 대상지 성북구 4개동)")
     p.add_argument("--dongs", help="행정동, 쉼표로 구분 (생략하면 구 전체)")
     p.add_argument("--all-links", action="store_true", help="유동인구 없는 링크도 포함 (기본은 발표 방식대로 제외)")

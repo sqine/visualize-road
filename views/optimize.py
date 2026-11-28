@@ -619,7 +619,7 @@ def _grid_tab(ctx, cur, region_label):
     st.caption(f"표시 중: **{source}**")
     need = {"_B", "δ", "경사위험방지", "편익손실%", "감소%_경계통행", "선정링크"}
     if need - set(gdf.columns):
-        st.error("이중 탐색 결과 파일이 아닙니다 (빠진 열: " + ", ".join(sorted(need - set(gdf.columns))) + ").")
+        st.error("전수 탐색 결과 파일이 아닙니다 (빠진 열: " + ", ".join(sorted(need - set(gdf.columns))) + ").")
         return
 
     diff = [k for k in GRID_KEYS if k in gmeta and gmeta[k] != sig[k]]
@@ -728,7 +728,7 @@ if lvl == 2:
             f"현행 골목 열선 {cur['length_m']:,.0f} m = **{cur['spent_won']/1e8:.2f}억** · "
             f"현행 경계 {cur['boundary']}곳, 하류 전이위험 {R._r1(cur['exposure_edge'])}")
         base_key = (graph_key, h_min, cost, wmode, iters, tlimit, n_src)
-        tb, td, tg = st.tabs(["예산 탐색 (δ 고정)", "δ 탐색 (예산 고정)", "이중 탐색 (예산 × δ)"])
+        tb, td, tg = st.tabs(["예산 탐색 (δ 고정)", "δ 탐색 (예산 고정)", "전수 탐색 (예산 × δ)"])
 
         # ── 예산 탐색 ───────────────────────────────────────────────
         with tb:
@@ -850,6 +850,6 @@ if lvl == 2:
                 with st.expander("δ별 표"):
                     st.dataframe(ddf, hide_index=True, use_container_width=True)
 
-        # ── 이중 탐색 (예산 × δ) ─────────────────────────────────────
+        # ── 전수 탐색 (예산 × δ) ─────────────────────────────────────
         with tg:
             _grid_tab(ctx, cur, R.Region(gu, tuple(dongs), preset).label)

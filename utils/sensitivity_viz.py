@@ -1,4 +1,4 @@
-"""예산 × δ 이중 탐색 그림 — 앱(views/optimize.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
+"""예산 × δ 전수 탐색 그림 — 앱(views/optimize.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
 
 세 그림
 -------
@@ -162,13 +162,13 @@ def report_html(df: pd.DataFrame, summary: pd.DataFrame, meta: dict) -> str:
     headpart = chart_html.split("<head>", 1)[1].split("</head>", 1)[0] if "<head>" in chart_html else ""
     headpart, inlined = _inline_vendor(headpart)
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
-<title>예산 × δ 이중 탐색 결과</title>{headpart}
+<title>예산 × δ 전수 탐색 결과</title>{headpart}
 <style>body{{font-family:-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:{INK};max-width:980px;margin:32px auto;padding:0 20px}}
 table{{border-collapse:collapse;font-size:13px;margin:8px 0 24px}}th,td{{border-bottom:1px solid #E6E9EE;padding:4px 10px;text-align:right}}
 th{{text-align:left;color:#5B6576;font-weight:600}}h1{{font-size:20px}}h2{{font-size:16px;margin-top:28px}}</style></head><body>
-<h1>예산 × δ 이중 탐색 결과</h1>
+<h1>예산 × δ 전수 탐색 결과</h1>
 <p>이 파일은 <code>scripts/run_sensitivity_grid.py</code>가 만든 보고서입니다. 같은 폴더의 <code>sensitivity_grid.parquet</code>를
-앱의 최적배치 → MILP → 이중 탐색 탭에 올리면 칸을 골라 지도에서 배치를 볼 수 있습니다.</p>
+앱의 최적배치 → MILP → 전수 탐색 탭에 올리면 칸을 골라 지도에서 배치를 볼 수 있습니다.</p>
 <p style="color:#5B6576;font-size:12px">{"차트 라이브러리를 파일 안에 넣어 두어 인터넷 없이도 열립니다." if inlined else "차트를 그리려면 인터넷 연결이 필요합니다(viz/vendor 파일 없음)."}</p>
 <h2>계산 조건</h2><table>{head}</table>
 {body}

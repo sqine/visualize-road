@@ -705,7 +705,7 @@ def knee_delta(df: pd.DataFrame, col: str = "감소%_경계통행") -> float | N
 
 
 # ══════════════════════════════════════════════════════════════════════
-# 예산 × δ 이중 탐색 (발표자료 11쪽 민감도 분석)
+# 예산 × δ 전수 탐색 (발표자료 11쪽 민감도 분석)
 # ══════════════════════════════════════════════════════════════════════
 #: 사전계산 결과 — scripts/run_sensitivity_grid.py 가 만든다
 GRID_FILE = DATA / "sensitivity_grid.parquet"
@@ -742,7 +742,7 @@ def grid_signature(ctx: OptContext, region_label: str) -> dict:
 
 
 def grid_line(ctx: OptContext, B_won: float, deltas: list[float]) -> list[dict]:
-    """예산 하나에 대해 δ 격자를 푼다 (이중 탐색의 한 줄). δ=0 은 항상 포함."""
+    """예산 하나에 대해 δ 격자를 푼다 (전수 탐색의 한 줄). δ=0 은 항상 포함."""
     rows = []
     for d in sorted({0.0, *map(float, deltas)}):
         r = solve_budget(ctx, B_won, d)
@@ -882,7 +882,7 @@ def strategy_compare(ctx: OptContext, B_won: float) -> pd.DataFrame:
             ("경사 기준", greedy(lambda n: ctx.slope[n])),
             ("통행량 기준", greedy(lambda n: ctx.flow[n])),
             ("위험×통행량 (δ=0)", solve_budget(ctx, B_won, 0.0)),
-            (f"제안 (δ={ctx.cfg.delta:g})", solve_budget(ctx, B_won))]
+            (f"제안 δ={ctx.cfg.delta:g}", solve_budget(ctx, B_won))]
     out = []
     for name, r in rows:
         out.append({"선정 기준": name, "선정": r["n"],

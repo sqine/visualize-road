@@ -1,6 +1,6 @@
 # 내장 차트 라이브러리
 
-이중 탐색 보고서(`data/sensitivity_grid.html`)가 인터넷 없이도 열리도록 Vega 계열 스크립트를 함께 둡니다. `utils/sensitivity_viz.py`의 `report_html`이 보고서를 만들 때 이 파일들을 HTML 안에 그대로 넣습니다. 파일이 없으면 CDN 주소를 그대로 씁니다.
+전수 탐색 보고서(`data/sensitivity_grid.html`)가 인터넷 없이도 열리도록 Vega 계열 스크립트를 함께 둡니다. `utils/sensitivity_viz.py`의 `report_html`이 보고서를 만들 때 이 파일들을 HTML 안에 그대로 넣습니다. 파일이 없으면 CDN 주소를 그대로 씁니다.
 
 | 파일 | 패키지 | 버전 | 라이선스 |
 |---|---|---|---|
