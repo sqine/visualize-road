@@ -27,6 +27,7 @@ import streamlit as st  # noqa: E402
 from utils import basemap  # noqa: E402
 from utils import region as R  # noqa: E402
 from utils import sensitivity_viz as V  # noqa: E402
+from utils.risk import obs_risk  # noqa: E402
 
 C_BG = [175, 184, 197, 120]
 C_HEAT = [31, 111, 235, 235]
@@ -35,6 +36,9 @@ C_BND = [33, 41, 66]        # 경계쌍 — 위험(빨강 계열)·열선(파랑
 C_DONG = [80, 90, 110, 170]
 #: 경계쌍 현장 사진 — 하류 구간 link_id 이름으로 넣으면 시연 화면에 함께 표시된다 (예: 33021.jpg)
 PHOTO_DIR = APP_ROOT / "docs" / "demo_photos"
+#: 로드뷰가 가장 가까운 다른 도로를 보여 주는 지점 — 사진 아래에 알린다
+PHOTO_NOTE = {"26724": "가장 가까운 로드뷰 지점이 인접 터널 구간이라 실제 골목과 다를 수 있습니다."}
+_BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 #: 설치 단가 상한 — 용산구 2026년 도로 열선 8곳 1.3 km 16억 원(서울신문 2026.2.27)
 UNIT_HIGH_WON = 16e8 / 1300
 INK = "#2B3348"
@@ -222,8 +226,32 @@ _ARROW_ICON = {"url": "data:image/svg+xml;base64," + base64.b64encode(_ARROW_SVG
                "width": 64, "height": 64, "anchorY": 32}
 
 
+def _photo_file(lid: str):
+    for ext in (".jpg", ".jpeg", ".png", ".webp"):
+        f = PHOTO_DIR / f"{lid}{ext}"
+        if f.exists():
+            return f
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def _thumb(lid: str) -> str | None:
+    """툴팁용 작은 사진(data URI). 사진이 없으면 None."""
+    f = _photo_file(lid)
+    if f is None:
+        return None
+    from io import BytesIO
+    from PIL import Image
+    im = Image.open(f).convert("RGB")
+    im.thumbnail((300, 300))
+    buf = BytesIO()
+    im.save(buf, "JPEG", quality=72)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
-    """경계쌍(위험경계)의 하류 지점. 삼각형은 상류 구간에서 하류 구간으로 향하는 방향."""
+    """경계쌍(위험경계)의 하류 지점. 삼각형은 상류 구간에서 하류 구간으로 향하는 방향.
+    현장 사진(docs/demo_photos/<하류 구간>.jpg)이 있으면 툴팁에 함께 보인다."""
     if not pairs:
         return []
     rows = []
@@ -233,10 +261,19 @@ def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
         dy = b["lat"] - a["lat"]
         bearing = math.degrees(math.atan2(dx, dy))          # 북쪽 기준 시계 방향
         s = b.get("slope_pct")
+        dlid = str(b.get("link_id") or j)
+        drop = (a.get("z") or 0) - (b.get("z") or 0)
+        risk = obs_risk(s) if s is not None else None
+        th = _thumb(dlid)
         rows.append({"p": [b["lon"], b["lat"]], "angle": -bearing, "icon": _ARROW_ICON,
-                     "title": "경계쌍 하류 (재결빙 위험)",
-                     "body": f"{b.get('dong') or '-'} · 하류 경사 {'-' if s is None else f'{s:.1f}'}% · "
-                             f"낙차 {(a.get('z') or 0) - (b.get('z') or 0):.1f} m"})
+                     "title": f"경계쌍 하류 · {b.get('dong') or '-'}",
+                     "body": f"낙차 {drop:.1f} m · 하류 경사 {'-' if s is None else f'{s:.1f}'}% · "
+                             f"미끄러질 확률 {'-' if risk is None else f'{risk:.3f}'}",
+                     "photo": th or _BLANK, "pw": 260 if th else 0,
+                     "lid": dlid, "dong": b.get("dong") or "-", "drop": round(drop, 1),
+                     "slope": None if s is None else round(s, 1),
+                     "risk": None if risk is None else round(risk, 3),
+                     "lat": b["lat"], "lon": b["lon"]})
     return [pdk.Layer("IconLayer", rows, id=f"{lid}-p", get_position="p", get_icon="icon",
                       get_angle="angle", get_size=20, size_units='"pixels"', pickable=True)]
 
@@ -248,7 +285,15 @@ def _deck(G, polys, layers, height=430, zoom=13.7) -> pdk.Deck:
           if g == R.PRESET_GU and d in R.PRESET_DONGS for r in rings]
     layers = [pdk.Layer("PolygonLayer", dl, id="dong", get_polygon="polygon", filled=False,
                         stroked=True, get_line_color=C_DONG, line_width_min_pixels=1.5)] + layers
-    tip = {"html": "<b>{title}</b><br/>{body}", "style": {"fontSize": "12px"}}
+    for ly in layers:
+        if isinstance(getattr(ly, "data", None), list):
+            for r in ly.data:
+                if isinstance(r, dict):
+                    r.setdefault("title", ""); r.setdefault("body", "")
+                    r.setdefault("photo", _BLANK); r.setdefault("pw", 0)
+    tip = {"html": "<b>{title}</b><br/>{body}<br/><img src='{photo}' width='{pw}' "
+                   "style='margin-top:6px;border-radius:4px'/>",
+           "style": {"fontSize": "12px", "maxWidth": "300px"}}
     view = pdk.ViewState(latitude=lat, longitude=lon, zoom=zoom)
     if basemap.is_offline(st.session_state):
         return pdk.Deck(layers=basemap.offline_layers() + layers, initial_view_state=view,
@@ -375,45 +420,37 @@ if phase == PHASES[0]:
         _path_layer(_dash_rows(_paths(G, geom, heat, C_HEAT, 5, "현행 열선")), "heat"),
         *_boundary_layers(G, _bounds(ctx, cur_links), "cur"),
     ]
-    st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
-    _fig(2, "대상지 4개 동 · 골목길: 미끄러질 확률 P(MAA &lt; 경사), 어두울수록 높음 · 파란 점선: 현행 열선 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향")
+    try:
+        ev = st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True,
+                             on_select="rerun", selection_mode="single-object", key="cur_map")
+    except TypeError:   # 구버전 Streamlit — 클릭 선택 없음
+        ev = None
+        st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
+    _fig(2, "대상지 4개 동 · 골목길: 미끄러질 확률 P(MAA &lt; 경사), 어두울수록 높음 · 파란 점선: 현행 열선 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향 · 사진: 카카오맵 로드뷰")
 
-    bp = R.boundary_pair_table(G).sort_values("drop_m", ascending=False).reset_index(drop=True)
-    if len(bp):
-        def _photo(lid):
-            for ext in (".jpg", ".jpeg", ".png", ".webp"):
-                f = PHOTO_DIR / f"{lid}{ext}"
-                if f.exists():
-                    return f
-            return None
-        lid_of = lambda n: str(G.nodes[n].get("link_id") or n)  # noqa: E731
-        tbl = pd.DataFrame({
-            "번호": range(1, len(bp) + 1),
-            "행정동": bp["dong"],
-            "하류 구간": bp["down"].map(lid_of),
-            "낙차 (m)": bp["drop_m"].round(1),
-            "하류 경사 (%)": bp["down_slope"].round(1),
-            "미끄러질 확률": bp["down_risk"].round(3),
-            "로드뷰": [f"https://map.kakao.com/link/roadview/{la:.6f},{lo:.6f}" for la, lo in zip(bp.lat, bp.lon)],
-            "지도": [f"https://map.kakao.com/link/map/경계쌍{i+1},{la:.6f},{lo:.6f}"
-                   for i, (la, lo) in enumerate(zip(bp.lat, bp.lon))],
-        })
-        photos = [(i, _photo(l)) for i, l in enumerate(tbl["하류 구간"])]
-        photos = [(i, f) for i, f in photos if f is not None]
-        with st.expander(f"경계쌍 {len(bp)}곳 — 현장 확인 (로드뷰 · 지도 · 사진 {len(photos)}장)", expanded=False):
-            st.dataframe(tbl, hide_index=True, use_container_width=True,
-                         column_config={"로드뷰": st.column_config.LinkColumn("로드뷰", display_text="로드뷰 열기"),
-                                        "지도": st.column_config.LinkColumn("지도", display_text="지도 열기")})
-            if photos:
-                cols = st.columns(3)
-                for k, (i, f) in enumerate(photos):
-                    r = tbl.iloc[i]
-                    with cols[k % 3]:
-                        st.image(str(f), use_container_width=True)
-                        st.markdown(f"<div class='rp-fig'><b>경계쌍 {r['번호']}</b> · {r['행정동']} · 낙차 {r['낙차 (m)']} m · "
-                                    f"<a href='{r['로드뷰']}' target='_blank'>로드뷰</a></div>", unsafe_allow_html=True)
+    sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
+    if sel:
+        o = sel[0]
+        f = _photo_file(o["lid"])
+        c1, c2 = st.columns([1.6, 1])
+        with c1:
+            if f is not None:
+                st.image(str(f), use_container_width=True)
+                if o["lid"] in PHOTO_NOTE:
+                    st.caption(PHOTO_NOTE[o["lid"]])
             else:
-                st.caption(f"현장 사진을 docs/demo_photos/에 하류 구간 번호 이름(예: {tbl['하류 구간'].iloc[0]}.jpg)으로 넣으면 여기에 표시됩니다.")
+                st.info("이 지점은 현장 사진이 없습니다.")
+        with c2:
+            st.markdown(f"**경계쌍 하류 · {o['dong']}** (구간 {o['lid']})")
+            _metric(st, "낙차", f"{o['drop']} m", "상류 열선 구간 → 하류")
+            _metric(st, "하류 경사", "-" if o["slope"] is None else f"{o['slope']}%",
+                    "미끄러질 확률 " + ("-" if o["risk"] is None else f"{o['risk']}"))
+            st.link_button("카카오맵 로드뷰에서 보기",
+                           f"https://map.kakao.com/link/roadview/{o['lat']:.6f},{o['lon']:.6f}",
+                           use_container_width=True)
+    else:
+        st.caption("남색 원에 마우스를 올리면 현장 사진이 보이고, 누르면 아래에 크게 열립니다.")
+
     # ── 2. 전면 설치 시 규모 ────────────────────────────────────────
     st.header("2. 위험군 골목길 전면 설치 시")
     un = steep[~steep.heat]
@@ -502,7 +539,7 @@ for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]
                       + base.mark_text(align="left", dx=5, color=INK, fontSize=11)
                       .encode(text=alt.Text(f"{f}:Q", format=fmt)))
                      .properties(height=190), use_container_width=True)
-_fig(4, "선정 기준별 경사위험 방지(왼쪽)와 위험경계(오른쪽)")
+_fig(4, "선정 기준별 경사위험 방지(좌측)와 위험경계(우측)")
 
 # ── 4. 민감도 분석 ───────────────────────────────────────────────────
 st.header("5. 민감도 분석")
@@ -518,7 +555,7 @@ with s[0]:
     st.altair_chart(V.heatmap(gdf, summ_df, "감소%_하류통행", sel=(B, dv), height=360), use_container_width=True)
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
-_fig(5, "왼쪽: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
-        "오른쪽: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액")
+_fig(5, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
+        "우측: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액")
 
 _footer()
