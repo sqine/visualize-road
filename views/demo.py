@@ -14,6 +14,10 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+import base64  # noqa: E402
+import colorsys  # noqa: E402
+import math  # noqa: E402
+
 import altair as alt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -27,7 +31,7 @@ from utils import sensitivity_viz as V  # noqa: E402
 C_BG = [175, 184, 197, 120]
 C_HEAT = [31, 111, 235, 235]
 C_SEL = [224, 103, 74, 245]
-C_BND = [176, 30, 30]
+C_BND = [33, 41, 66]        # 경계쌍 — 위험(빨강 계열)·열선(파랑)과 겹치지 않는 진한 남색
 C_DONG = [80, 90, 110, 170]
 INK = "#2B3348"
 PLAN_COLORS = {"현행 실제": "#5B8DEF", "경사 기준": "#C9CFD8", "통행량 기준": "#AEB6C2",
@@ -103,13 +107,47 @@ def _grid_row(name, g: pd.Series, ctx) -> dict:
 # 지도
 # ══════════════════════════════════════════════════════════════════════
 def _ramp(v: float) -> list[int]:
+    """미끄러질 확률 0~1 → 같은 색상(적갈)의 명도만 바꾼다. 밝을수록 안전, 어두울수록 위험."""
+    if v is None or not np.isfinite(v):          # 경사 자료가 없는 구간
+        return [200, 205, 212, 200]
     v = float(np.clip(v, 0, 1))
-    stops = [(0.0, (253, 231, 179)), (0.4, (247, 160, 90)), (0.7, (220, 75, 50)), (1.0, (130, 20, 30))]
-    for (a, ca), (b, cb) in zip(stops, stops[1:]):
-        if v <= b:
-            t = (v - a) / (b - a)
-            return [int(ca[k] + t * (cb[k] - ca[k])) for k in range(3)] + [235]
-    return list(stops[-1][1]) + [235]
+    light = 0.86 - 0.58 * v                     # 명도 86% → 28%
+    r, g, b = colorsys.hls_to_rgb(8 / 360, light, 0.72)
+    return [int(r * 255), int(g * 255), int(b * 255), 235]
+
+
+def _dashed(path: list, on_m: float = 55.0, off_m: float = 35.0) -> list[list]:
+    """선을 on_m 길이 조각으로 잘라 점선처럼 그린다 (지도 단위, 시연 확대 수준 기준)."""
+    if len(path) < 2:
+        return [path]
+    ky = 111_320.0
+    kx = ky * math.cos(math.radians(path[0][1]))
+    out, cur, pos, draw = [], [path[0]], 0.0, True
+    period = on_m if draw else off_m
+    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+        seg = math.hypot((x1 - x0) * kx, (y1 - y0) * ky)
+        t = 0.0
+        while seg - t > 1e-9:
+            step = min(period - pos, seg - t)
+            t += step
+            pos += step
+            pt = [x0 + (x1 - x0) * t / seg, y0 + (y1 - y0) * t / seg]
+            if draw:
+                cur.append(pt)
+            if pos >= period - 1e-9:
+                if draw and len(cur) > 1:
+                    out.append(cur)
+                draw = not draw
+                pos = 0.0
+                period = on_m if draw else off_m
+                cur = [pt]
+    if draw and len(cur) > 1:
+        out.append(cur)
+    return out or [path]
+
+
+def _dash_rows(rows: list[dict]) -> list[dict]:
+    return [dict(r, path=p) for r in rows for p in _dashed(r["path"])]
 
 
 def _paths(G, geom, nodes, color, width, tag="") -> list[dict]:
@@ -137,24 +175,32 @@ def _path_layer(data, lid) -> pdk.Layer:
                      cap_rounded=True, joint_rounded=True, pickable=True)
 
 
+# 경계쌍 표시 — GPS 방향 표시처럼 원 안의 삼각형이 상류 → 하류(녹은 물이 흐르는 쪽)를 가리킨다
+_ARROW_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'>"
+    "<circle cx='32' cy='32' r='27' fill='rgb(33,41,66)' stroke='white' stroke-width='5'/>"
+    "<path d='M32 13 L45 43 L32 36 L19 43 Z' fill='white'/></svg>")
+_ARROW_ICON = {"url": "data:image/svg+xml;base64," + base64.b64encode(_ARROW_SVG.encode()).decode(),
+               "width": 64, "height": 64, "anchorY": 32}
+
+
 def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
-    """위험경계 = 상류(열선) → 하류(미설치). 화살 선 + 하류 원."""
+    """경계쌍(위험경계)의 하류 지점. 삼각형은 상류 구간에서 하류 구간으로 향하는 방향."""
     if not pairs:
         return []
-    lines, pts = [], []
+    rows = []
     for i, j in pairs:
         a, b = G.nodes[i], G.nodes[j]
-        lines.append({"s": [a["lon"], a["lat"]], "t": [b["lon"], b["lat"]]})
+        dx = (b["lon"] - a["lon"]) * math.cos(math.radians(b["lat"]))
+        dy = b["lat"] - a["lat"]
+        bearing = math.degrees(math.atan2(dx, dy))          # 북쪽 기준 시계 방향
         s = b.get("slope_pct")
-        pts.append({"p": [b["lon"], b["lat"]], "title": "위험경계의 하류 (재결빙 위험)",
-                    "body": f"{b.get('dong') or '-'} · 하류 경사 {'-' if s is None else f'{s:.1f}'}%"})
-    return [
-        pdk.Layer("LineLayer", lines, id=f"{lid}-l", get_source_position="s", get_target_position="t",
-                  get_color=C_BND + [230], get_width=3, width_units='"pixels"', pickable=False),
-        pdk.Layer("ScatterplotLayer", pts, id=f"{lid}-p", get_position="p", get_radius=5,
-                  radius_units='"pixels"', get_fill_color=C_BND + [215], stroked=True,
-                  get_line_color=[255, 255, 255], line_width_min_pixels=1.2, pickable=True),
-    ]
+        rows.append({"p": [b["lon"], b["lat"]], "angle": -bearing, "icon": _ARROW_ICON,
+                     "title": "경계쌍 하류 (재결빙 위험)",
+                     "body": f"{b.get('dong') or '-'} · 하류 경사 {'-' if s is None else f'{s:.1f}'}% · "
+                             f"낙차 {(a.get('z') or 0) - (b.get('z') or 0):.1f} m"})
+    return [pdk.Layer("IconLayer", rows, id=f"{lid}-p", get_position="p", get_icon="icon",
+                      get_angle="angle", get_size=20, size_units='"pixels"', pickable=True)]
 
 
 def _deck(G, polys, layers, height=430, zoom=13.7) -> pdk.Deck:
@@ -251,15 +297,15 @@ if phase == PHASES[0]:
         "그 하류 골목길은 일반 골목길보다 1.8배 가파르고 1.54배 미끄럽습니다. 대상지 4개 동에는 낙차 2 m 이상이면서 "
         f"열선이 위, 미설치 구간이 아래인 경계쌍이 **{cur['boundary']}곳** 있으며, 모두 경사가 급하고 사람이 많이 다니는 길목입니다.")
     risk_of = dict(zip(rt.link_id, rt.risk))
-    _rk = lambda n: risk_of.get(str(G.nodes[n].get("link_id") or n)) or 0.0  # noqa: E731
+    _rk = lambda n: risk_of.get(str(G.nodes[n].get("link_id") or n))  # noqa: E731
     layers = [
-        _path_layer(_paths(G, geom, golmok, lambda n: _ramp(_rk(n)), lambda n: 1.5 + 3.5 * _rk(n)), "risk"),
-        _path_layer(_paths(G, geom, heat, C_HEAT, 6, "현행 열선"), "heat"),
+        _path_layer(_paths(G, geom, golmok, lambda n: _ramp(_rk(n)), 2.5), "risk"),
+        _path_layer(_dash_rows(_paths(G, geom, heat, C_HEAT, 5, "현행 열선")), "heat"),
         *_boundary_layers(G, _bounds(ctx, cur_links), "cur"),
     ]
     st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
-    _fig(1, "현행 열선과 경계쌍. 골목길 색과 굵기는 미끄러질 확률 P(MAA &lt; 경사)이며 진할수록 위험합니다. "
-            "파란 선은 현행 열선, 빨간 화살표와 원은 열선 끝에서 녹은 물이 흘러 내려가 다시 얼 수 있는 하류 구간입니다.")
+    _fig(1, "현행 열선과 경계쌍. 골목길은 미끄러질 확률 P(MAA &lt; 경사)를 명도로 나타내며 어두울수록 위험합니다. "
+            "파란 점선은 현행 열선, 남색 원은 경계쌍의 하류 지점이며 원 안의 삼각형은 녹은 물이 흘러가는 방향(열선 구간 → 미설치 구간)입니다. 열선 끝에서 흘러 내려간 물이 다시 얼 수 있는 곳입니다.")
     _footer()
     st.stop()
 
@@ -313,8 +359,8 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
               _path_layer(_paths(G, geom, S, C_SEL, 6, "선정 구간"), f"sel{key}"),
               *_boundary_layers(G, _bounds(ctx, S), f"b{key}")]
         st.pydeck_chart(_deck(G, polys, ly, 420, 13.8), use_container_width=True)
-_fig(2, "같은 예산에서의 두 배치. 주황 선은 열선 선정 구간, 빨간 화살표와 원은 남는 위험경계(상류 설치 · 하류 미설치, "
-        "낙차 2 m 이상)입니다. δ를 주면 선정 구간이 경사를 따라 이어지도록 바뀌어 하류로 넘어가는 경계가 줄어듭니다.")
+_fig(2, "같은 예산에서의 두 배치. 주황 선은 열선 선정 구간, 남색 원은 남는 위험경계(상류 설치 · 하류 미설치, "
+        "낙차 2 m 이상)의 하류 지점이며 삼각형은 흐름 방향입니다. δ를 주면 선정 구간이 경사를 따라 이어지도록 바뀌어 하류로 넘어가는 경계가 줄어듭니다.")
 
 # ── 3. 전략별 비교 ───────────────────────────────────────────────────
 st.header("3. 전략별 비교")
