@@ -81,6 +81,33 @@ def _load():
     return G, geom, polys, ctx, gdf, meta
 
 
+@st.cache_resource(show_spinner="서울 전역 경계쌍 계산 중...")
+def _seoul_overview():
+    """서울 전역 — 현행 열선 링크 경로와 경계쌍 하류 지점 (발표자료 분석·01과 같은 정의).
+    경계쌍 = 상·하류 모두 골목길, 낙차 2 m 이상, 상류에만 열선이 있는 인접쌍."""
+    files = R.find_seoul_files([R.PROJECT_ROOT])
+    L, E, geom = R.load_seoul(files)
+    z = L.z.to_numpy(); rt = L.road_type.to_numpy()
+    ht = L.heat.fillna(False).to_numpy().astype(bool)
+    ok = ~pd.isna(z) & ~pd.isna(L.slope_pct.to_numpy()) & (L.dist_m.fillna(0).to_numpy() > 0)
+    uu = np.concatenate([E.u.values, E.v.values]); vv = np.concatenate([E.v.values, E.u.values])
+    m = ok[uu] & ok[vv] & (z[uu] - z[vv] >= 2.0)
+    uu, vv = uu[m], vv[m]
+    pop = (rt[uu] == "골목길") & (rt[vv] == "골목길") & ht[uu]
+    bnd = pop & ~ht[vv]
+    down = L.iloc[np.unique(vv[bnd])]
+    pts = [{"p": [float(a), float(b)], "title": "경계쌍 하류", "body": f"{g}"}
+           for a, b, g in zip(down.lon, down.lat, down.gu)]
+    heat_rows = []
+    for lid in L.loc[ht, "link_id"].astype(str):
+        if geom is not None and lid in geom.index:
+            g = geom.loc[lid]
+            heat_rows.append({"path": [[float(x), float(y)] for x, y in zip(g["xs"], g["ys"])],
+                              "color": C_HEAT, "width": 2, "title": "현행 열선", "body": ""})
+    return {"n_pop": int(pop.sum()), "n_bnd": int(bnd.sum()), "n_down": len(down),
+            "pts": pts, "heat": heat_rows}
+
+
 def _row(name, r) -> dict:
     return {"선정 기준": name, "선정": r["n"],
             "평균경사": r["mean_slope"], "평균통행": r["mean_flow"],
@@ -310,9 +337,37 @@ if phase == PHASES[0]:
     # ── 1. 현행 열선 실태 ─────────────────────────────────────────────────
     st.header("1. 현행 열선 실태")
     k2 = st.columns(3)
-    _metric(k2[0], "서울 전역 경계쌍", "1,308곳", "상류 설치쌍 2,079쌍 중 62.9%")
+    sv0 = _seoul_overview()
+    _metric(k2[0], "서울 전역 경계쌍", f"{sv0['n_bnd']:,}곳",
+            f"상류 설치쌍 {sv0['n_pop']:,}쌍 중 {100*sv0['n_bnd']/max(sv0['n_pop'],1):.1f}%")
     _metric(k2[1], "경계 하류 평균 경사", "7.18%", "일반 골목길 3.99%의 1.80배")
     _metric(k2[2], "경계 하류 미끄러질 확률", "0.428", "일반 골목길 0.278의 1.54배")
+    sv = _seoul_overview()
+    gu_polys, gu_labels = basemap._gu_rows()
+    tgt = [{"polygon": r.tolist()} for (g, d), rings in polys.items()
+           if g == R.PRESET_GU and d in R.PRESET_DONGS for r in rings]
+    seoul_layers = [
+        pdk.Layer("PolygonLayer", gu_polys, id="sv-gu", get_polygon="polygon", filled=False, stroked=True,
+                  get_line_color=[120, 130, 150, 230], line_width_min_pixels=1.3),
+        pdk.Layer("PolygonLayer", tgt, id="sv-tgt", get_polygon="polygon", filled=True, stroked=True,
+                  get_fill_color=[224, 103, 74, 70], get_line_color=[194, 59, 34, 255], line_width_min_pixels=2),
+        _path_layer(sv["heat"], "sv-heat"),
+        pdk.Layer("ScatterplotLayer", sv["pts"], id="sv-bnd", get_position="p", get_radius=2,
+                  radius_units='"pixels"', radius_max_pixels=2.5, get_fill_color=C_BND + [190],
+                  stroked=False, pickable=True),
+    ]
+    sview = pdk.ViewState(latitude=37.5636, longitude=126.9869, zoom=10.35)
+    tip = {"html": "<b>{title}</b><br/>{body}", "style": {"fontSize": "12px"}}
+    if basemap.is_offline(st.session_state):
+        sdeck = pdk.Deck(layers=basemap.offline_layers(labels=False) + seoul_layers, initial_view_state=sview,
+                         map_provider=None, map_style=None, tooltip=tip, height=520)
+    else:
+        sdeck = pdk.Deck(layers=seoul_layers, initial_view_state=sview, map_provider="carto",
+                         map_style=pdk.map_styles.CARTO_LIGHT, tooltip=tip, height=520)
+    st.pydeck_chart(sdeck, use_container_width=True)
+    _fig(1, f"서울 전역 · 파란 선: 현행 열선 · 남색 점: 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍) · "
+            "주황 영역: 대상지 4개 동")
+
     risk_of = dict(zip(rt.link_id, rt.risk))
     _rk = lambda n: risk_of.get(str(G.nodes[n].get("link_id") or n))  # noqa: E731
     layers = [
@@ -321,7 +376,7 @@ if phase == PHASES[0]:
         *_boundary_layers(G, _bounds(ctx, cur_links), "cur"),
     ]
     st.pydeck_chart(_deck(G, polys, layers, 480), use_container_width=True)
-    _fig(1, "골목길: 미끄러질 확률 P(MAA &lt; 경사), 어두울수록 높음 · 파란 점선: 현행 열선 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향")
+    _fig(2, "대상지 4개 동 · 골목길: 미끄러질 확률 P(MAA &lt; 경사), 어두울수록 높음 · 파란 점선: 현행 열선 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향")
 
     bp = R.boundary_pair_table(G).sort_values("drop_m", ascending=False).reset_index(drop=True)
     if len(bp):
@@ -418,7 +473,7 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
               _path_layer(_paths(G, geom, S, C_SEL, 6, "선정 구간"), f"sel{key}"),
               *_boundary_layers(G, _bounds(ctx, S), f"b{key}")]
         st.pydeck_chart(_deck(G, polys, ly, 420, 13.8), use_container_width=True)
-_fig(2, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류, 삼각형 = 흐름 방향")
+_fig(3, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류, 삼각형 = 흐름 방향")
 
 # ── 3. 전략별 비교 ───────────────────────────────────────────────────
 st.header("4. 전략별 비교")
@@ -447,7 +502,7 @@ for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]
                       + base.mark_text(align="left", dx=5, color=INK, fontSize=11)
                       .encode(text=alt.Text(f"{f}:Q", format=fmt)))
                      .properties(height=190), use_container_width=True)
-_fig(3, "선정 기준별 경사위험 방지(왼쪽)와 위험경계(오른쪽)")
+_fig(4, "선정 기준별 경사위험 방지(왼쪽)와 위험경계(오른쪽)")
 
 # ── 4. 민감도 분석 ───────────────────────────────────────────────────
 st.header("5. 민감도 분석")
@@ -463,7 +518,7 @@ with s[0]:
     st.altair_chart(V.heatmap(gdf, summ_df, "감소%_하류통행", sel=(B, dv), height=360), use_container_width=True)
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
-_fig(4, "왼쪽: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
+_fig(5, "왼쪽: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
         "오른쪽: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액")
 
 _footer()
