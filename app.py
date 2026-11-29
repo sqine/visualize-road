@@ -8,12 +8,20 @@
 import importlib
 import os
 import sys
+from pathlib import Path
 
 import streamlit as st
 
 TITLE = "열선 취약구역 확인 및 배치 시스템"
+PAGE_TITLE = "골목길 도로열선 최적 배치"
+ABOUT = ("**골목길 도로열선 최적 배치** — 열선 융설수의 하류 위험전이를 고려한 보행자 중심 MILP 모형.  \n"
+         "서울 성북구 정릉2동·정릉3동·성북동·돈암2동을 대상으로 현행 열선의 문제를 진단하고, "
+         "예산과 전이위험 가중치에 따른 배치를 비교합니다.  \n"
+         "제22회 한국대학생 산업공학 프로젝트 경진대회 · [GitHub](https://github.com/sqine/visualize-road)")
 
-st.set_page_config(page_title=TITLE, layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title=PAGE_TITLE, page_icon=str(Path(__file__).parent / "assets" / "favicon.png"),
+                   layout="wide", initial_sidebar_state="collapsed",
+                   menu_items={"About": ABOUT, "Get help": None, "Report a bug": None})
 
 
 def _reload_changed_utils() -> None:
@@ -53,7 +61,7 @@ with st.sidebar.expander("설정", expanded=False):
              help="기본 지도는 인터넷에서 지도 타일을 받아 옵니다. 인터넷이 안 되면 '간단'을 고르세요.")
 
 # 페이지가 하나면 왼쪽 메뉴 목록이 숨는다.
-pages = [st.Page("views/demo.py", title="시연", url_path="demo", default=True)]
+pages = [st.Page("views/demo.py", title=PAGE_TITLE, url_path="demo", default=True)]
 nav = st.navigation({TITLE: pages})
 try:
     nav.run()
