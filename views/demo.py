@@ -136,7 +136,10 @@ CSS = """
 .stImage img, [data-testid="stImage"] img, [data-testid="stImageContainer"] img {aspect-ratio:1.6/1; object-fit:cover;
   background:linear-gradient(90deg,#EEF1F5 25%,#F7F8FA 37%,#EEF1F5 63%); background-size:400% 100%;
   animation:sk 1.3s ease infinite;}
-[class*="st-key-rec_"] button {justify-content:flex-start; text-align:left; padding:0.45rem 0.7rem;}
+[class*="st-key-demo_dongpop_"] > div > button, [class*="st-key-demo_dongpop_"] button[data-testid] {justify-content:space-between; padding-left:0.75rem;}
+[class*="st-key-demo_dongpop_"] button [data-testid="stMarkdownContainer"] {text-align:left; flex:1;}
+[class*="st-key-rec_"] button {justify-content:flex-start; text-align:left; padding:0.45rem 0.8rem;}
+[class*="st-key-rec_"] button > div, [class*="st-key-rec_"] button [data-testid="stMarkdownContainer"] {justify-content:flex-start; text-align:left; width:100%;}
 [class*="st-key-rec_"] button p {font-size:0.82rem; line-height:1.4; text-align:left;}
 .ds-name {font-weight:600; color:#2B3348; font-size:0.9rem;}
 .ds-link {font-size:0.85rem; color:#5B6576 !important; text-decoration:none;}
@@ -965,8 +968,24 @@ if phase == PHASES[0]:
         c = st.columns([2.2, 1.2], vertical_alignment="center")
         if dl:
             dflt = [d for d in (R.PRESET_DONGS if rpreset else rdongs) if d in dl] if gu == rgu else []
-            ds = tuple(c[0].multiselect("행정동", dl, default=dflt, key=f"demo_dongs_{gu}",
-                                        placeholder="행정동 선택 (비우면 구 전체)", label_visibility="collapsed"))
+            ks = {d: f"demo_dongs_{gu}__{d}" for d in dl}
+            for d in dl:
+                st.session_state.setdefault(ks[d], d in dflt)
+
+            def _all_dongs(v_, ks_=ks):
+                for k_ in ks_.values():
+                    st.session_state[k_] = v_
+            ds = tuple(d for d in dl if st.session_state[ks[d]])
+            lab = ("구 전체" if not ds else ", ".join(ds[:3]) + (f" 외 {len(ds) - 3}곳" if len(ds) > 3 else ""))
+            with c[0].popover(f"행정동 · {lab}", key=f"demo_dongpop_{gu}", use_container_width=True):
+                bc = st.columns(2)
+                bc[0].button("모두 선택", key=f"demo_dall_{gu}", on_click=_all_dongs, args=(True,), use_container_width=True)
+                bc[1].button("모두 해제", key=f"demo_dnone_{gu}", on_click=_all_dongs, args=(False,), use_container_width=True)
+                st.caption("선택 없음 = 구 전체")
+                with st.container(height=min(320, 34 * len(dl) + 16), border=False):
+                    for d in dl:
+                        st.checkbox(d, key=ks[d])
+            ds = tuple(d for d in dl if st.session_state[ks[d]])
         else:
             c[0].selectbox("행정동", ["구 전체 (행정동 경계 자료 없음)"], key=f"demo_dongs_{gu}",
                            label_visibility="collapsed", disabled=True)
@@ -1415,7 +1434,8 @@ if not rpreset:
     def _to_preset():
         st.session_state["demo_region"] = REGION_DEFAULT
         st.session_state["demo_gu"] = R.PRESET_GU
-        st.session_state[f"demo_dongs_{R.PRESET_GU}"] = list(R.PRESET_DONGS)
+        for k_ in [k_ for k_ in st.session_state if str(k_).startswith(f"demo_dongs_{R.PRESET_GU}__")]:
+            st.session_state[k_] = k_.split("__", 1)[1] in R.PRESET_DONGS
     st.button("발표 대상지로 보기", type="primary", on_click=_to_preset)
     st.stop()
 
@@ -1685,19 +1705,29 @@ if omode == MODES[0]:
         d_add = st.select_slider("전이위험 가중치 δ", options=d_opts, value=1.0,
                                  key="demo_dadd", format_func=lambda v: f"{v:g}",
                                  help="δ = 0: 기대 미끄러짐만 최대화. δ 증가 시 기존 열선 하류를 연속 설치하여 경계쌍을 해소함.")
-        # 추천안 — 미리 계산해 둔 조합 중 경계가 줄면서 편익이 큰 두 가지 (누르면 슬라이더가 그 값으로)
-        RECS = [("소규모", 5e8, 2.0), ("대규모", round(cur["spent_won"], -6), 4.0)]
+        # 추천안 — 미리 계산해 둔 조합에서 고름 (누르면 슬라이더가 그 값으로)
+        #   편익 우선: 위험경계를 현행 이하로 유지하는 범위에서 경사위험 방지 최대
+        #   경계 감소 우선: 위험경계를 최소화하는 δ (편익 감소 감수)
+        cur_b = round(cur["spent_won"], -6)
+        REC_SETS = {False: [("소규모", 2e8, 3.0), ("보통", 5e8, 2.0), ("대규모", cur_b, 4.0)],
+                    True: [("소규모", 2e8, 8.0), ("보통", 5e8, 6.0), ("대규모", cur_b, 8.0)]}
 
         def _set_rec(b_, d_):
             st.session_state["demo_badd"], st.session_state["demo_dadd"] = b_, d_
 
-        rc = st.columns([0.8, 1, 1], vertical_alignment="center")
-        rc[0].markdown("<div class='rp-fig' style='margin:0'>추천안</div>", unsafe_allow_html=True)
-        for col_, (nm_, b_, d_) in zip(rc[1:], RECS):
+        st.markdown("<div class='rp-fig' style='margin:0.2rem 0 0.1rem 0'>추천안 " + _tip(
+            "편익 우선: 위험경계를 현행 이하로 유지하는 범위에서 경사위험 방지가 최대인 δ\n"
+            "경계 감소 우선: 위험경계를 최소화하는 δ(경사위험 방지 일부 감소)\n"
+            "대규모: 현행 열선 예산과 동일한 금액을 추가 투입") + "</div>", unsafe_allow_html=True)
+        cut_ = st.toggle("경계 감소 우선", key="demo_rec_cut",
+                         help="해제 시 편익 우선(위험경계 현행 이하 유지), 설정 시 위험경계 최소화")
+        for nm_, b_, d_ in REC_SETS[bool(cut_)]:
+            r_ = _addition(float(b_), float(d_))
             on_ = abs(B_add - b_) < 1e6 and d_add == d_
-            col_.button(nm_, key=f"rec_{nm_}", on_click=_set_rec, args=(b_, d_), use_container_width=True,
-                        type="primary" if on_ else "secondary",
-                        help=f"{fv(b_/1e8, U_EOK)} · δ {d_:g}")
+            st.button(f"**{nm_}** · 추가 {fv(b_/1e8, U_EOK).replace('.00억', '억')} · δ {d_:g} · 경계 {r_['base']['boundary']} → {r_['total']['boundary']}",
+                      key=f"rec_{nm_}_{int(bool(cut_))}", on_click=_set_rec, args=(b_, d_), use_container_width=True,
+                      type="primary" if on_ else "secondary",
+                      help=f"경사위험 방지 {r_['total']['benefit']:,.0f} (현행 {r_['base']['benefit']:,.0f})")
     ra = _addition(float(B_add), float(d_add))
     lut = {str(n): n for n in G.nodes()}
     new = {lut[k] for k in map(str, ra["new"]) if k in lut}
