@@ -1333,8 +1333,9 @@ if phase == PHASES[1]:
     @st.fragment
     def _full_install():
         """단가·예산을 바꿀 때 이 부분만 다시 그린다 (지도 등 페이지 전체를 다시 그리지 않음)."""
-        c4 = st.columns([1, 1.7], gap="large")
-        with c4[0]:
+        c4 = st.columns([1.6, 1], gap="large")
+        chart_slot = c4[0].empty()                       # 좌측: 차트 (값이 정해진 뒤 그린다)
+        with c4[1]:                                      # 우측 위: 단가·예산
             unit = st.number_input("설치 단가 (m당 만 원)", min_value=10, max_value=1000, step=5,
                                    value=int(round(R.M.COST_PER_M / 1e4)), key="demo_unit",
                                    help=f"기본 {R.M.COST_PER_M/1e4:,.0f}만 원(1.7 km 15억). 최근 사업은 m당 약 "
@@ -1346,13 +1347,14 @@ if phase == PHASES[1]:
             st.caption(f"위험군 미설치 {un_m/1000:,.1f} km를 모두 깔려면 {full:,.0f}억")
         add_m = min(bud * 1e8 / (unit * 1e4), un_m)
         cov1 = (float(steep[steep.heat].length_m.sum()) + add_m) / st_m
-        with c4[1]:
-            k3 = st.columns(3)
+        with c4[1]:                                      # 우측 아래: 수치
+            k3 = st.columns(2)
             _metric(k3[0], "추가 설치 길이", f"{add_m/1000:,.1f} km",
-                    f"현행 열선 {rg['length_m']/1000:,.2f} km의 {add_m/cur_m:.1f}배" if rg["length_m"] else None)
+                    f"현행 열선의 {add_m/cur_m:.1f}배" if rg["length_m"] else None)
             _metric(k3[1], "위험군 커버리지", f"{100*cov1:.1f}%", f"현행 {100*cov0:.1f}%")
-            _metric(k3[2], "연간 전기료 (추정)", f"{(rg['length_m'] + add_m) / 1700 * 0.4:,.1f}억",
+            _metric(st, "연간 전기료 (추정)", f"{(rg['length_m'] + add_m) / 1700 * 0.4:,.1f}억",
                     "현행 + 추가 · 1.7 km당 4천만 원")
+        with chart_slot.container():
             # 예산별 곡선 — 위험군 커버리지(연장 기준)와, 유동인구가 있으면 기대 미끄러짐 방지 비율(효율 순 설치)
             heat_m = float(steep[steep.heat].length_m.sum())
             bs = np.linspace(0, top, 61)
@@ -1382,7 +1384,7 @@ if phase == PHASES[1]:
                   + alt.Chart(sp).mark_point(filled=True, size=90).encode(x="예산:Q", y="%:Q", color=ccol)
                   + alt.Chart(sp).mark_text(align="left", dx=8, dy=-8, fontSize=12, fontWeight="bold", color=INK)
                   .encode(x="예산:Q", y="%:Q", text="txt:N"))
-            st.altair_chart(lc.properties(height=230), use_container_width=True)
+            st.altair_chart(lc.properties(height=380), use_container_width=True)
 
     _full_install()
     _tbl(1, "예산은 위험군 미설치 구간 길이에 단가를 곱해 환산 · 기대 미끄러짐 방지는 (확률 × 유동인구) ÷ 길이가 큰 순으로 설치",
@@ -1590,33 +1592,38 @@ def _scenario_section(num: int, fnum: int = 11):
                 color=sc2, tooltip=["시나리오", alt.Tooltip("부제:N", title="조건"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
                                     alt.Tooltip("하류 전이위험:Q", format=",.1f"), "위험경계"])
             + pts2.mark_text(align="left", dx=10, dy=-8, fontSize=12, fontWeight="bold", color=INK).encode(text="시나리오:N"))
-    st.altair_chart(scat.properties(height=400), use_container_width=True)
+    lc_, rc_ = st.columns([2.3, 1], gap="large")
+    lc_.altair_chart(scat.properties(height=470), use_container_width=True)
+    with lc_:
+        _fig(fnum, "오른쪽 아래일수록 좋음 — 같은 예산선 위에서 S1·S2가 현행보다 편익은 크고 전이위험은 작다",
+             info="가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
+                  "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n"
+                  "S1·S2: 발표 시나리오 · 추가 설치 시나리오는 현행 열선을 두고 예산만큼 더한 결과(예산 = 현행 + 추가)")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
     snames = [short[n] for n in names]
-    sub = st.columns(3, gap="large")
-    for col, (lab, fmt, better) in zip(sub, [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", "d", "작을수록 좋음"),
+    rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
+        "경사위험 방지: 선정 구간의 기대 미끄러짐(낙상 확률 × 평균 유동인구) 합\n"
+        "위험경계: 상류에만 열선이 있고 하류가 비어 있는 경계쌍 수\n"
+        "하류 전이위험: 남은 경계쌍마다 하류 유동인구 × 하류 낙상 확률의 합(발표 표 기준)") + "</div>",
+        unsafe_allow_html=True)
+    for col, (lab, fmt, better) in zip([rc_] * 3, [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", "d", "작을수록 좋음"),
                                              ("하류 전이위험", ",.0f", "작을수록 좋음")]):
         d_ = long_s[long_s["지표"] == lab]
         bb = alt.Chart(d_).encode(
-            x=alt.X("이름:N", sort=snames, title=None,
-                    scale=alt.Scale(paddingInner=0.28, paddingOuter=0.15),
-                    axis=alt.Axis(labelAngle=0, labelFontSize=12, labelColor=INK, ticks=False, domain=False)),
-            y=alt.Y("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.15)))
-        col.altair_chart((bb.mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6).encode(
+            y=alt.Y("이름:N", sort=snames, title=None, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.1),
+                    axis=alt.Axis(labelFontSize=11, labelColor=INK, ticks=False, domain=False, labelOverlap=False)),
+            x=alt.X("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.3)))
+        col.altair_chart((bb.mark_bar(cornerRadiusEnd=4).encode(
                               color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
-                          + bb.mark_text(dy=-9, fontSize=13, fontWeight="bold", color=INK)
+                          + bb.mark_text(align="left", dx=4, fontSize=11, fontWeight="bold", color=INK)
                           .encode(text=alt.Text("값:Q", format=fmt)))
-                         .properties(height=230, title=alt.TitleParams(lab, subtitle=better, subtitleColor="#8A93A3",
-                                                                       fontSize=13, anchor="start")),
+                         .properties(height=34 * len(snames) + 30,
+                                     title=alt.TitleParams(f"{lab} · {better}", fontSize=12, anchor="start")),
                          use_container_width=True)
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
                      use_container_width=True)
-    _fig(fnum, "오른쪽 아래일수록 좋음 — 같은 예산선 위에서 S1·S2가 현행보다 편익은 크고 전이위험은 작다",
-         info="위: 가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
-              "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n아래: 지표별 비교\n"
-              "S1·S2: 발표 시나리오 · 추가 설치 시나리오는 현행 열선을 두고 예산만큼 더한 결과(예산 = 현행 + 추가)")
 
 
 MODES = ["추가 설치 (현행 열선 유지)", "재배치 (발표 S1 · S2)"]
