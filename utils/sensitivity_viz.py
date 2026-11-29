@@ -33,6 +33,7 @@ def _inline_vendor(head: str) -> tuple[str, bool]:
     return _CDN_SCRIPT.sub(sub, head), True
 
 INK = "#2B3348"
+LOSS_CAP = 5.0   # 편익 손실 상한 (%) — region.LOSS_CAP_PCT 와 같게
 MUTED = "#9AA5B4"
 KNEE = "#C23B22"
 ACCENT = "#E0674A"
@@ -83,11 +84,19 @@ def heatmap(df: pd.DataFrame, summary: pd.DataFrame, metric: str = "감소%_하�
                         legend=alt.Legend(title=METRICS.get(metric, metric), orient="right",
                                           gradientLength=max(120, h - 60))),
         tooltip=_tips(d))
+    # 편익 손실 5% 초과 칸은 흐리게 — 행마다 흐려지기 직전 칸이 상한
+    d["초과"] = d["편익손실%"] > LOSS_CAP
+    d["표식"] = [("하·상" if a and b else "하한" if a else "상한" if b else "")
+                 for a, b in zip(d["전환점"], d["상한"])]
+    base = alt.Chart(d).encode(x=x, y=y)
     layers = [cells,
+              base.transform_filter(alt.datum.초과).mark_rect(fill="white", opacity=0.6, stroke=None).encode(tooltip=_tips(d)),
               base.transform_filter(alt.datum.상한).mark_rect(
                   fill=None, stroke=INK, strokeWidth=1.5, strokeDash=[3, 2]),
               base.transform_filter(alt.datum.전환점).mark_rect(
-                  fill=None, stroke=INK, strokeWidth=2.5)]
+                  fill=None, stroke=INK, strokeWidth=2.5),
+              base.transform_filter("datum.표식 != ''").mark_text(fontSize=9, fontWeight="bold", color=INK)
+              .encode(text="표식:N")]
     if sel is not None:
         B, dv = sel
         layers.append(alt.Chart(d[(d["_B"] == B) & (d["δ"] == dv)]).encode(x=x, y=y)
