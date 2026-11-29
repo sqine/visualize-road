@@ -86,17 +86,13 @@ def heatmap(df: pd.DataFrame, summary: pd.DataFrame, metric: str = "감소%_하�
         tooltip=_tips(d))
     # 편익 손실 5% 초과 칸은 흐리게 — 행마다 흐려지기 직전 칸이 상한
     d["초과"] = d["편익손실%"] > LOSS_CAP
-    d["표식"] = [("하·상" if a and b else "하한" if a else "상한" if b else "")
-                 for a, b in zip(d["전환점"], d["상한"])]
     base = alt.Chart(d).encode(x=x, y=y)
     layers = [cells,
               base.transform_filter(alt.datum.초과).mark_rect(fill="white", opacity=0.6, stroke=None).encode(tooltip=_tips(d)),
-              base.transform_filter(alt.datum.상한).mark_rect(
-                  fill=None, stroke=INK, strokeWidth=1.5, strokeDash=[3, 2]),
               base.transform_filter(alt.datum.전환점).mark_rect(
                   fill=None, stroke=INK, strokeWidth=2.5),
-              base.transform_filter("datum.표식 != ''").mark_text(fontSize=9, fontWeight="bold", color=INK)
-              .encode(text="표식:N")]
+              base.transform_filter(alt.datum.상한).mark_point(
+                  shape="circle", size=22, filled=True, color=INK, opacity=1)]
     if sel is not None:
         B, dv = sel
         layers.append(alt.Chart(d[(d["_B"] == B) & (d["δ"] == dv)]).encode(x=x, y=y)
@@ -170,7 +166,7 @@ def report_html(df: pd.DataFrame, summary: pd.DataFrame, meta: dict) -> str:
     cur = meta.get("current_budget_eok")
     charts = alt.vconcat(
         heatmap(df, summary, "감소%_하류통행").properties(
-            title="예산 × δ — 하류 전이위험 감소 (%)  ·  진한 테두리 = 전환점(하한), 점선 = 상한(편익 5% 손실)",
+            title="예산 × δ — 하류 전이위험 감소 (%)  ·  진한 테두리 = 전환점(하한), 검은 점 = 상한(편익 5% 손실), 흐린 칸 = 손실 5% 초과",
             width=520),
         heatmap(df, summary, "편익손실%").properties(title="예산 × δ — 편익 손실 (%)", width=520),
         fronts(df, summary).properties(title="예산선별 파레토 프런트 (◆ = 전환점)", width=520),

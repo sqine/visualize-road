@@ -2034,11 +2034,11 @@ with s[0]:
     st.altair_chart(V.heatmap(gdf, summ_df, "감소%_하류통행", sel=(B, dv), height=360), use_container_width=True)
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
-_fig(10, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 흐린 칸 = 편익 손실 5% 초과 · 하한·상한 표식 칸 · 흰 점 = 선택 · "
+_fig(10, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 테두리 = δ 하한 · 검은 점 = δ 상한 · 흐린 칸 = 편익 손실 5% 초과 · 흰 원 = 선택 · "
         "우측: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액",
-     info="하한(진한 테두리): 예산별 파레토 전환점(Kneedle)\n"
-          "상한(점선 테두리): 편익 손실 5% 이내 최대 δ, 즉 흐린 칸 직전 칸\n"
-          "하·상: 하한과 상한이 같은 격자점에 놓인 경우")
+     info="δ 하한(진한 테두리): 예산별 파레토 전환점(Kneedle)\n"
+          "δ 상한(검은 점): 편익 손실 5% 이내 최대 δ, 즉 흐린 칸 직전 칸\n"
+          "테두리 안에 점이 있는 칸: 하한과 상한이 같은 격자점에 놓인 경우")
 
 _scenario_section(8)
 _footer()
