@@ -1068,43 +1068,6 @@ if phase == PHASES[1]:
     rate_ = len(bnd_) / max(len(pop_), 1)
     km_steep = steep.length_m.sum() / 1000
     cov_ = steep[steep.heat].length_m.sum() / max(steep.length_m.sum(), 1)
-    k = st.columns(4)
-    _metric(k[0], "하류 방치 비율", f"{100*rate_:.1f}%",
-            f"상류 설치 {len(pop_)}쌍 중 {len(bnd_)}쌍 · 서울 {100*sv['n_bnd']/max(sv['n_pop'],1):.1f}%")
-    _metric(k[1], "위험군 골목길", f"{km_steep:,.1f} km",
-            f"경사 5.56% 이상 · 골목길의 {100*steep.length_m.sum()/max(gm.length_m.sum(),1):.0f}%")
-    _metric(k[2], "위험군 열선 커버리지", f"{100*cov_:.1f}%", f"현행 열선 {len(cur_links_r)}구간")
-    _metric(k[3], "현행 경사위험 방지", "-" if rg["benefit"] is None else f"{rg['benefit']:,.1f}건",
-            "미끄러질 확률 × 유동인구" if has_flow else "유동인구 자료 필요")
-    if dvals and ovals:
-        rows_c = []
-        for lab, fd, fo, fmt in (("평균 경사 (%)", np.mean(dvals), np.mean(ovals), ".2f"),
-                                 ("평균 미끄러질 확률", np.mean([obs_risk(v) for v in dvals]),
-                                  np.mean([obs_risk(v) for v in ovals]), ".3f")):
-            rows_c += [{"지표": lab, "구분": "경계 하류", "값": fd, "f": fmt},
-                       {"지표": lab, "구분": "일반 골목길", "값": fo, "f": fmt}]
-        cdf = pd.DataFrame(rows_c)
-        hc = st.columns(2, gap="large")
-        for col, lab in zip(hc, ["평균 경사 (%)", "평균 미끄러질 확률"]):
-            d_ = cdf[cdf["지표"] == lab]
-            mul = d_.iloc[0]["값"] / max(d_.iloc[1]["값"], 1e-9)
-            col.markdown(f"<div class='tr-mul'>{lab} · 경계 하류가 <b style='display:inline;font-size:1.2rem'>{mul:.2f}배</b></div>",
-                         unsafe_allow_html=True)
-            base_ = alt.Chart(d_).encode(
-                y=alt.Y("구분:N", sort=["경계 하류", "일반 골목길"], title=None),
-                x=alt.X("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.25)))
-            col.altair_chart((base_.mark_bar(cornerRadiusEnd=4, height=26).encode(
-                                  color=alt.Color("구분:N", scale=alt.Scale(domain=["경계 하류", "일반 골목길"],
-                                                                           range=["#2E3A59", "#D5DAE1"]), legend=None))
-                              + base_.mark_text(align="left", dx=5, fontSize=12, color=INK)
-                              .encode(text=alt.Text("값:Q", format=d_.iloc[0]["f"]))).properties(height=110),
-                             use_container_width=True)
-        _fig(1, f"{rlabel} · 경계 하류 {len(down_)}곳 vs 일반 골목길 {len(gol_ - down_):,}곳",
-             info="경계쌍: 서로 맞닿은 골목길 중 중점 고도차 2 m 이상이고 상류에만 열선이 있는 쌍\n"
-                  "하류 방치 비율: 상류에 열선이 있는 쌍 중 하류가 비어 있는 비율\n"
-                  "위험군: 경사도 5.56% 이상\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5), 도로링크 매칭")
-    else:
-        st.caption("이 지역에는 경계쌍이 없어 비교를 생략합니다.")
     gu_polys, _ = basemap._gu_rows()
     seoul_layers = [
         pdk.Layer("PolygonLayer", gu_polys, id="sv-gu", get_polygon="polygon", filled=False, stroked=True,
@@ -1126,7 +1089,7 @@ if phase == PHASES[1]:
         sdeck = pdk.Deck(layers=seoul_layers, initial_view_state=sview, map_provider="carto",
                          map_style=pdk.map_styles.CARTO_LIGHT, tooltip=tip, height=520)
     st.pydeck_chart(sdeck, use_container_width=True, height=520)
-    _fig(2, f"서울 전역 · 파란 선: 현행 열선 · 남색 점: 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍) · "
+    _fig(1, f"서울 전역 · 파란 선: 현행 열선 · 남색 점: 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍) · "
             "주황 영역: 대상 지역", info="도로링크: 서울시 TBGIS 180,460개 · 도로유형: OpenStreetMap 매칭\n"
                                      "열선: 서울 열린데이터광장(2026.5) · 경사: 1:1,000 수치지형도")
 
@@ -1151,7 +1114,7 @@ if phase == PHASES[1]:
     except TypeError:   # 구버전 Streamlit — 클릭 선택 없음
         ev = None
         st.pydeck_chart(_deck(Gr, out_r, layers, 480), use_container_width=True, height=480)
-    _fig(3, f"{rlabel} · 골목길: 낙상 확률, 어두울수록 높음 · 파란 점선: 현행 열선 · "
+    _fig(2, f"{rlabel} · 골목길: 낙상 확률, 어두울수록 높음 · 파란 점선: 현행 열선 · "
             "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향",
          info="낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 50 m 안 링크에 매칭\n"
               "사진: 카카오맵 로드뷰 캡처")
@@ -1166,6 +1129,55 @@ if phase == PHASES[1]:
         st.session_state.pop("_shown_bnd", None)
         st.caption("남색 원에 마우스를 올리면 현장 사진이 보이고, 누르면 사진과 수치가 창으로 열립니다."
                    if rpreset else "남색 원을 누르면 수치와 로드뷰 바로가기가 창으로 열립니다.")
+
+    k = st.columns(4)
+    _metric(k[0], "하류 방치 비율", f"{100*rate_:.1f}%",
+            f"상류 설치 {len(pop_)}쌍 중 {len(bnd_)}쌍 · 서울 {100*sv['n_bnd']/max(sv['n_pop'],1):.1f}%")
+    _metric(k[1], "위험군 골목길", f"{km_steep:,.1f} km",
+            f"경사 5.56% 이상 · 골목길의 {100*steep.length_m.sum()/max(gm.length_m.sum(),1):.0f}%")
+    _metric(k[2], "위험군 열선 커버리지", f"{100*cov_:.1f}%", f"현행 열선 {len(cur_links_r)}구간")
+    _metric(k[3], "현행 경사위험 방지", "-" if rg["benefit"] is None else f"{rg['benefit']:,.1f}건",
+            "미끄러질 확률 × 유동인구" if has_flow else "유동인구 자료 필요")
+    if dvals and ovals:
+        # 분포 — 1:1 평균 비교 대신 경계 하류와 일반 골목길의 경사도·낙상 확률 분포(구간 비율)
+        def _dist(vals_d, vals_o, edges, lab, fmt):
+            rows_d = []
+            for nm_, vv in (("경계 하류", vals_d), ("일반 골목길", vals_o)):
+                h_, _ = np.histogram(np.clip(vv, edges[0], edges[-1] - 1e-9), bins=edges)
+                for x0, x1, c_ in zip(edges[:-1], edges[1:], h_):
+                    rows_d.append({"구분": nm_, "x0": x0, "x1": x1, "비율": 100 * c_ / max(len(vv), 1)})
+            dd_ = pd.DataFrame(rows_d)
+            means = pd.DataFrame({"구분": ["경계 하류", "일반 골목길"], "평균": [np.mean(vals_d), np.mean(vals_o)]})
+            means["t"] = means.apply(lambda r: f"평균 {r['평균']:{fmt}}", axis=1)
+            col_ = alt.Color("구분:N", scale=alt.Scale(domain=["경계 하류", "일반 골목길"], range=[COL_BND, "#AEB6C2"]),
+                             legend=alt.Legend(orient="top", title=None))
+            bars = alt.Chart(dd_).mark_bar(opacity=0.55, binSpacing=1).encode(
+                x=alt.X("x0:Q", title=lab, scale=alt.Scale(domain=[edges[0], edges[-1]])), x2="x1:Q",
+                y=alt.Y("비율:Q", title="구간 비율 (%)", stack=None), y2=alt.datum(0), color=col_,
+                tooltip=["구분", alt.Tooltip("x0:Q", title="부터", format=fmt), alt.Tooltip("x1:Q", title="까지", format=fmt),
+                         alt.Tooltip("비율:Q", format=".1f")])
+            rules = alt.Chart(means).mark_rule(strokeWidth=2, strokeDash=[5, 3]).encode(x="평균:Q", color=col_)
+            txt_ = alt.Chart(means).mark_text(align="left", dx=4, dy=-4, fontSize=11, fontWeight="bold").encode(
+                x="평균:Q", y=alt.value(12), text="t:N", color=col_)
+            return (bars + rules + txt_).properties(height=230)
+        dr = [obs_risk(v) for v in dvals]
+        orr = [obs_risk(v) for v in ovals]
+        hc = st.columns(2, gap="large")
+        hc[0].markdown(f"<div class='tr-mul' style='text-align:left'>경사도 — 경계 하류 평균이 "
+                       f"<b style='display:inline;font-size:1.2rem'>{np.mean(dvals)/max(np.mean(ovals),1e-9):.2f}배</b></div>",
+                       unsafe_allow_html=True)
+        hc[0].altair_chart(_dist(dvals, ovals, list(range(0, 32, 2)), "경사도 (%)", ".1f"), use_container_width=True)
+        hc[1].markdown(f"<div class='tr-mul' style='text-align:left'>낙상 확률 — 경계 하류 평균이 "
+                       f"<b style='display:inline;font-size:1.2rem'>{np.mean(dr)/max(np.mean(orr),1e-9):.2f}배</b></div>",
+                       unsafe_allow_html=True)
+        hc[1].altair_chart(_dist(dr, orr, [round(x, 1) for x in np.arange(0, 1.01, 0.1)], "낙상 확률", ".2f"),
+                           use_container_width=True)
+        _fig(3, f"{rlabel} · 경계 하류 {len(down_)}곳과 일반 골목길 {len(gol_ - down_):,}곳의 분포 (막대 = 각 집단 안 비율, 점선 = 평균)",
+             info="경계쌍: 서로 맞닿은 골목길 중 중점 고도차 2 m 이상이고 상류에만 열선이 있는 쌍\n"
+                  "하류 방치 비율: 상류에 열선이 있는 쌍 중 하류가 비어 있는 비율\n"
+                  "위험군: 경사도 5.56% 이상\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5), 도로링크 매칭")
+    else:
+        st.caption("이 지역에는 경계쌍이 없어 비교를 생략합니다.")
 
     # ── 2. 골목길 경사 현황 ─────────────────────────────────────────
     st.header("2. 골목길 경사 현황", help="경사도: 1:1,000 수치지형도(국토지리정보원·서울특별시) 등고선·표고점 → 도로링크 양 끝 표고 차 ÷ 거리  \n낙상 확률: Dadkhah 외(2026) WinterLab 빙판 경사 보행 실험 MAA 경험분포  \n위험군: 경사도 5.56% 이상(낙상 확률 0.414 이상)")
@@ -1210,14 +1222,21 @@ if phase == PHASES[1]:
         dd_ = gm.assign(위험군=np.where(gm.steep, "위험군", "일반")).groupby(["dong", "위험군"]).length_m.sum().div(1000)
         dd_ = dd_.rename("km").reset_index()
         order_d = list(dd_[dd_.위험군 == "위험군"].sort_values("km", ascending=False).dong)
-        c2[2].altair_chart(alt.Chart(dd_).mark_bar(cornerRadiusEnd=3).encode(
+        avg_ = dd_.groupby("위험군").km.mean().reset_index().assign(dong="동 평균")     # 비교용 평균 막대
+        dd_ = pd.concat([dd_, avg_], ignore_index=True)
+        order_d = order_d + ["동 평균"]
+        m_risk = float(avg_.loc[avg_.위험군 == "위험군", "km"].iloc[0]) if (avg_.위험군 == "위험군").any() else 0.0
+        c2[2].altair_chart((alt.Chart(dd_).mark_bar(cornerRadiusEnd=3).encode(
             y=alt.Y("dong:N", sort=order_d, title=None, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
             x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero"),
             color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#D5DAE1"]),
                             legend=alt.Legend(**leg)),
-            tooltip=[alt.Tooltip("dong:N", title="위치"), alt.Tooltip("위험군:N", title="구분"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")]).properties(height=H2, title="행정동별 위험군 골목길"),
+            opacity=alt.condition(alt.datum.dong == "동 평균", alt.value(0.55), alt.value(1.0)),
+            tooltip=[alt.Tooltip("dong:N", title="위치"), alt.Tooltip("위험군:N", title="구분"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")])
+            + alt.Chart(pd.DataFrame({"km": [m_risk]})).mark_rule(strokeDash=[4, 3], color="#5B6576").encode(x="km:Q")
+            ).properties(height=H2, title="행정동별 위험군 골목길"),
             use_container_width=True)
-        right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장"
+        right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장, 점선 = 동 평균 위험군 연장"
     else:
         c2[2].altair_chart(alt.Chart(g2).mark_bar(color="#B4401F").encode(
             y=alt.Y("slope_pct:Q", bin=alt.Bin(step=2.5), title="경사 (%)"),
@@ -1369,6 +1388,10 @@ if phase == PHASES[1]:
     _tbl(1, "예산은 위험군 미설치 구간 길이에 단가를 곱해 환산 · 기대 미끄러짐 방지는 (확률 × 유동인구) ÷ 길이가 큰 순으로 설치",
          info="단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로)\n"
               "참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문)\n전기료: 1.7 km당 연 4천만 원(은평시민신문 2023)")
+    st.markdown("")
+    nb = st.columns([1, 1.2, 1])
+    nb[1].button("최적 배치로 →", type="primary", on_click=_go, args=(PHASES[2],), use_container_width=True,
+                 key="next_to_opt")
     st.stop()
 
 # ── ② 최적 배치 — 유동인구가 있는 발표 대상지만 ─────────────────────────
