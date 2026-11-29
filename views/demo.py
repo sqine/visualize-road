@@ -75,7 +75,11 @@ CSS = """
 .ds-src a {color:#C23B22; text-decoration:none; font-weight:600;}
 .stDialog, [data-testid="stDialog"] {background-color:rgba(17,22,33,0.55) !important;
               backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);}
-[class*="st-key-pcard_"] {position:relative; cursor:pointer;}
+[class*="st-key-pcard_"], [class*="st-key-clcard_"] {position:relative; cursor:pointer;}
+[class*="st-key-clcard_"]:hover {background:#F6F7F9;}
+[class*="st-key-clbtn_"] {position:absolute !important; inset:0; width:100% !important; height:100% !important; z-index:5; margin:0 !important;}
+[class*="st-key-clbtn_"] div, [class*="st-key-clbtn_"] button {width:100% !important; height:100% !important;}
+[class*="st-key-clbtn_"] button {opacity:0; cursor:pointer;}
 [class*="st-key-pcard_"]:hover img {filter:brightness(0.9);}
 [class*="st-key-pbtn_"] {position:absolute !important; inset:0; width:100% !important; height:100% !important; z-index:5; margin:0 !important;}
 [class*="st-key-pbtn_"] div, [class*="st-key-pbtn_"] button {width:100% !important; height:100% !important;}
@@ -419,10 +423,10 @@ def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
                       get_angle="angle", get_size=20, size_units='"pixels"', pickable=True)]
 
 
-def _deck(G, outline, layers, height=430, zoom=None) -> pdk.Deck:
+def _deck(G, outline, layers, height=430, zoom=None, center=None) -> pdk.Deck:
     """outline: 강조할 지역 경계 링 목록. zoom 을 주지 않으면 지역 크기에 맞춘다."""
     la = np.array([G.nodes[n]["lat"] for n in G.nodes()]); lo = np.array([G.nodes[n]["lon"] for n in G.nodes()])
-    lat, lon = float(np.median(la)), float(np.median(lo))
+    lat, lon = (float(np.median(la)), float(np.median(lo))) if center is None else center
     if zoom is None:
         span = max(np.ptp(la), np.ptp(lo) * math.cos(math.radians(lat)), 0.004)
         zoom = float(np.clip(8.6 + math.log2(1 / span), 10.5, 15.5))
@@ -1410,61 +1414,73 @@ if omode == MODES[0]:
         _metric(st, "위험경계", f"{tot['boundary']}곳", good=f"{tot['boundary'] - base['boundary']:+d}곳 (현행 {base['boundary']}곳 대비)")
         _metric(st, "하류 전이위험", f"{tot['exposure']:,.1f}",
                 good=f"{100*(tot['exposure']/max(base['exposure'],1e-9)-1):+.0f}% (현행 {base['exposure']:,.1f} 대비)")
-    # 신규 구간끼리 이어진 묶음 (도로망에서 서로 맞닿은 신규 구간)
+    # 묶음 — 신규 구간과, 그것과 맞닿은 현행 열선을 한데 묶은 덩어리 (도로망 인접 기준)
     import networkx as nx
-    comps = sorted(nx.connected_components(G.subgraph(new)),
-                   key=lambda c: -sum(ctx.risk[n] * ctx.flow[n] for n in c)) if new else []
-    CL_PAL = ["#E0674A", "#2E7D6B", "#7A4FB5", "#C9952B", "#2F6DB5", "#B5477A", "#5C8A2E", "#8C5A3C"]
-    VIEWS = ["현행 열선만", "현행 + 신규", "신규 묶음"]
+    H_ = set(cur_links4)
+    comps = [c for c in nx.connected_components(G.subgraph(new | H_)) if c & new] if new else []
+    comps.sort(key=lambda c: -sum(ctx.risk[n] * ctx.flow[n] for n in c & new))
     with mapc:
-        try:
-            view_ = st.segmented_control("보기", VIEWS, default=VIEWS[1], required=True, key="demo_aview",
-                                         label_visibility="collapsed")
-        except TypeError:
-            view_ = st.radio("보기", VIEWS, index=1, horizontal=True, key="demo_aview", label_visibility="collapsed")
-        ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.4), "a-bg")]
-        if view_ == VIEWS[0]:
-            ly += [_path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
-                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4), "a0")]
-            cap = "파란 점선: 현행 열선 · 남색 원: 현행 경계쌍의 하류"
-        elif view_ == VIEWS[1]:
-            ly += [_path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
-                   _path_layer(_paths(G, geom, new, C_SEL, 6, "추가 설치"), "a-new"),
-                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "a")]
-            cap = "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류"
-        else:
-            ly += [_path_layer(_dash_rows(_paths(G, geom, heat4, [150, 170, 200, 150], 3, "현행 열선")), "a-heat")]
-            lab_rows = []
-            for k_, c in enumerate(comps):
-                hexc = CL_PAL[k_] if k_ < len(CL_PAL) else "#9AA3B0"
-                rgb = [int(hexc[i:i + 2], 16) for i in (1, 3, 5)]
-                ef_c = sum(ctx.risk[n] * ctx.flow[n] for n in c)
-                km_c = sum(G.nodes[n].get("length_m") or 0 for n in c) / 1000
-                rows_c = _paths(G, geom, c, rgb, 6, f"묶음 {k_+1}")
-                for r in rows_c:
-                    r["body"] = f"{len(c)}구간 · {km_c:,.2f} km · 기대 미끄러짐 {ef_c:,.1f}건"
-                ly.append(_path_layer(rows_c, f"cl{k_}"))
-                if k_ < len(CL_PAL):
-                    lab_rows.append({"p": [float(np.mean([G.nodes[n]["lon"] for n in c])),
-                                           float(np.mean([G.nodes[n]["lat"] for n in c]))], "t": str(k_ + 1),
-                                     "col": rgb})
-            ly.append(pdk.Layer("ScatterplotLayer", lab_rows, id="cl-dot", get_position="p", get_radius=11,
-                                radius_units='"pixels"', get_fill_color="col", stroked=True,
-                                get_line_color=[255, 255, 255], line_width_min_pixels=2))
-            ly.append(pdk.Layer("TextLayer", lab_rows, id="cl-txt", get_position="p", get_text="t", get_size=12,
-                                size_units='"pixels"', get_color=[255, 255, 255], font_weight=700))
-            cap = (f"신규 {len(new)}구간이 맞닿은 묶음 {len(comps)}개 · 번호 = 기대 미끄러짐이 큰 순 "
-                   f"(상위 {len(CL_PAL)}개만 색 구분, 나머지 회색) · 연한 파란 점선: 현행 열선")
+        lab_rows = [{"p": [float(np.mean([G.nodes[n]["lon"] for n in c])), float(np.mean([G.nodes[n]["lat"] for n in c]))],
+                     "t": str(k_ + 1), "title": f"묶음 {k_ + 1}", "body": ""} for k_, c in enumerate(comps)]
+        ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.4), "a-bg"),
+              _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
+              _path_layer(_paths(G, geom, new, C_SEL, 6, "추가 설치"), "a-new"),
+              *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "a"),
+              pdk.Layer("ScatterplotLayer", lab_rows, id="cl-dot", get_position="p", get_radius=10,
+                        radius_units='"pixels"', get_fill_color=[60, 60, 60, 210], stroked=True,
+                        get_line_color=[255, 255, 255], line_width_min_pixels=2, pickable=True),
+              pdk.Layer("TextLayer", lab_rows, id="cl-txt", get_position="p", get_text="t", get_size=11,
+                        size_units='"pixels"', get_color=[255, 255, 255], font_weight=700)]
         st.pydeck_chart(_deck(G, OUT4, ly, 600, 14.0), use_container_width=True, height=600)
-    _fig(6, cap)
-    if view_ == VIEWS[2] and comps:
-        cs = pd.DataFrame([{
-            "묶음": k_ + 1, "행정동": ", ".join(sorted({str(G.nodes[n].get("dong")) for n in c})),
-            "구간 수": len(c), "길이 (km)": round(sum(G.nodes[n].get("length_m") or 0 for n in c) / 1000, 2),
-            "기대 미끄러짐 (건)": round(sum(ctx.risk[n] * ctx.flow[n] for n in c), 1),
-            "현행 열선과 이어짐": any(m in cur_links4 for n in c for m in G.neighbors(n)),
-        } for k_, c in enumerate(comps)])
-        st.dataframe(cs, hide_index=True, use_container_width=True, height=min(36 * (len(cs) + 1) + 4, 300))
+    _fig(6, "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류 · "
+            "회색 번호: 묶음(아래에서 확대)")
+
+    # ── 묶음별 확대 — 카드를 누르면 왼쪽 지도가 그 묶음으로 확대된다 ─────────────
+    if comps:
+        st.markdown("##### 묶음별 확대")
+        st.session_state.setdefault("demo_cl", 0)
+        if st.session_state["demo_cl"] >= len(comps):
+            st.session_state["demo_cl"] = 0
+        info = []
+        for k_, c in enumerate(comps):
+            cn, ch = c & new, c & H_
+            b0 = [(i, j) for (i, j) in _bounds(ctx.D_all, cur_links4) if i in c or j in c]
+            b1 = [(i, j) for (i, j) in _bounds(ctx.D_all, cur_links4 | new) if i in c or j in c]
+            info.append({"k": k_, "c": c, "new": cn, "old": ch,
+                         "dong": ", ".join(sorted({str(G.nodes[n].get("dong")) for n in c})),
+                         "new_m": sum(G.nodes[n].get("length_m") or 0 for n in cn),
+                         "old_m": sum(G.nodes[n].get("length_m") or 0 for n in ch),
+                         "ef": sum(ctx.risk[n] * ctx.flow[n] for n in cn), "b0": len(b0), "b1": len(b1)})
+        zc = st.columns([1.7, 1], gap="medium")
+        it = info[st.session_state["demo_cl"]]
+        with zc[0]:
+            lons = [p_[0] for r in _paths(G, geom, it["c"], C_SEL, 1) for p_ in r["path"]]
+            lats = [p_[1] for r in _paths(G, geom, it["c"], C_SEL, 1) for p_ in r["path"]]
+            cy, cx = (min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2
+            span = max(max(lats) - min(lats), (max(lons) - min(lons)) * math.cos(math.radians(cy)), 0.0012)
+            zz = float(np.clip(7.3 + math.log2(1 / span), 14.3, 17.5))
+            lyz = [_path_layer(_paths(G, geom, golmok, C_BG, 2), "z-bg"),
+                   _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 6, "현행 열선")), "z-heat"),
+                   _path_layer(_paths(G, geom, new, C_SEL, 8, "추가 설치"), "z-new"),
+                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "z")]
+            st.pydeck_chart(_deck(G, OUT4, lyz, 460, zz, center=(cy, cx)), use_container_width=True, height=460,
+                            key=f"zoom_{it['k']}")
+        with zc[1]:
+            with st.container(height=460, border=False):
+                for x in info:
+                    on = x["k"] == st.session_state["demo_cl"]
+                    with st.container(key=f"clcard_{x['k']}", border=True):
+                        st.markdown(
+                            f"<div class='rp-fig' style='margin:0'><b>{'▸ ' if on else ''}묶음 {x['k'] + 1}</b> · {x['dong']}<br/>"
+                            f"신규 {len(x['new'])}구간 {x['new_m']:,.0f} m"
+                            + (f" + 현행 {len(x['old'])}구간 {x['old_m']:,.0f} m" if x["old"] else " (현행 열선과 떨어짐)")
+                            + f"<br/>기대 미끄러짐 +{x['ef']:,.1f}건 · 경계 {x['b0']} → {x['b1']}</div>",
+                            unsafe_allow_html=True)
+                        if st.button("보기", key=f"clbtn_{x['k']}"):
+                            st.session_state["demo_cl"] = x["k"]
+                            st.rerun()
+        _fig(7, f"묶음 {it['k'] + 1} 확대 · 묶음 = 추가 설치 구간과 맞닿은 현행 열선을 도로망 인접 기준으로 묶은 것, "
+                f"기대 미끄러짐이 큰 순 · 카드를 누르면 지도가 그 묶음으로 이동")
     if new:
         nd = pd.DataFrame([{
             "행정동": G.nodes[n].get("dong"), "구간": str(G.nodes[n].get("link_id") or n),
@@ -1478,7 +1494,7 @@ if omode == MODES[0]:
         with st.expander(f"설치 구간 안내 — {len(nd)}곳 (기대 미끄러짐 순)"):
             st.dataframe(nd, hide_index=True, use_container_width=True,
                          column_config={"로드뷰": st.column_config.LinkColumn("로드뷰", display_text="열기")})
-    _scenario_section(6, 7)
+    _scenario_section(6, 8)
     _footer()
     st.stop()
 
@@ -1546,9 +1562,10 @@ for lab, S, how in crit:
     d_ = pdf[pdf["기준"] == lab]
     hit = TOPK - len(top - S)
     base_ = alt.Chart(d_).encode(
-        x=alt.X("경사:Q", title="경사 (%)", scale=alt.Scale(domain=[0, 40], clamp=True)),
-        y=alt.Y("유동인구:Q", title="유동인구", scale=alt.Scale(type="log")),
-        tooltip=["동", alt.Tooltip("경사:Q", format=".1f"), alt.Tooltip("유동인구:Q", format=".1f"),
+        x=alt.X("경사:Q", title="경사도 (%)", scale=alt.Scale(domain=[0, 40], clamp=True)),
+        y=alt.Y("유동인구:Q", title="평균 유동인구", scale=alt.Scale(type="log")),
+        tooltip=[alt.Tooltip("동:N", title="위치"), alt.Tooltip("경사:Q", title="경사도 (%)", format=".1f"),
+                 alt.Tooltip("유동인구:Q", title="평균 유동인구", format=".1f"),
                  alt.Tooltip("기대:Q", title="기대 미끄러짐", format=".1f"), "상태"])
     layer = (base_.transform_filter(alt.datum.상태 == "미선정").mark_circle(size=14, color="#D5DAE1", opacity=0.7)
              + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=34, color="#E0674A", opacity=0.9)
@@ -1566,7 +1583,8 @@ st.markdown("##### 예산별 효과")
 picks = tuple(float(summ.at[b, "하한δ"]) for b in budgets)
 cv = _budget_curve(tuple(float(b) for b in budgets), picks)
 cdom = ["경사 기준", "통행량 기준", "위험×통행량 (δ=0)", "제안 (δ 하한)"]
-crng = ["#C9CFD8", "#9AA3B0", "#5E6878", "#E0674A"]
+crng = ["#C9952B", "#2E7D6B", "#7A4FB5", "#E0674A"]
+cdash = {"경사 기준": [5, 3], "통행량 기준": [5, 3], "위험×통행량 (δ=0)": [1, 0], "제안 (δ 하한)": [1, 0]}
 pts = pd.DataFrame([
     {"예산": cur["spent_won"] / 1e8, "경사위험 방지": cur["benefit"], "위험경계": cur["boundary"], "점": "현행"},
     *[{"예산": bb / 1e8, "경사위험 방지": float(gdf[(gdf["_B"] == bb) & (gdf["δ"] == dd)].iloc[0]["경사위험방지"]),
@@ -1575,21 +1593,25 @@ pts = pd.DataFrame([
 ])
 cb = st.columns(2)
 for col, f in zip(cb, ["경사위험 방지", "위험경계"]):
-    base_c = alt.Chart(cv).mark_line(strokeWidth=2.2, point=alt.OverlayMarkDef(size=26)).encode(
+    cvd = cv.assign(굵기=cv["기준"].map(lambda k: 3.2 if k.startswith("제안") else 1.8))
+    base_c = alt.Chart(cvd).mark_line(point=alt.OverlayMarkDef(size=12, filled=True)).encode(
+        strokeDash=alt.StrokeDash("기준:N", scale=alt.Scale(domain=cdom, range=[cdash[k] for k in cdom]), legend=None),
+        strokeWidth=alt.StrokeWidth("굵기:Q", scale=None, legend=None),
         x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(zero=False)),
         y=alt.Y(f"{f}:Q", title=f + (" (건)" if f == "경사위험 방지" else " (곳)")),
         color=alt.Color("기준:N", scale=alt.Scale(domain=cdom, range=crng), sort=cdom,
-                        legend=alt.Legend(orient="top", title=None, columns=2)),
+                        legend=alt.Legend(orient="top", title=None, columns=4, labelLimit=0, symbolType="stroke", symbolStrokeWidth=3)),
         tooltip=["기준", alt.Tooltip("예산:Q", format=".2f"), alt.Tooltip(f"{f}:Q", format=",.1f")])
     rule = alt.Chart(pd.DataFrame({"예산": [cur["spent_won"] / 1e8]})).mark_rule(
         strokeDash=[4, 3], color="#1F6FEB").encode(x="예산:Q")
-    pp = alt.Chart(pts).mark_point(filled=True, size=90, color=INK).encode(x="예산:Q", y=f"{f}:Q",
+    pp = alt.Chart(pts).mark_point(filled=False, size=70, strokeWidth=2, color=INK).encode(x="예산:Q", y=f"{f}:Q",
                                                                           tooltip=["점", f"{f}:Q"])
-    pt = alt.Chart(pts).mark_text(dy=-11, fontSize=11, fontWeight="bold", color=INK).encode(
+    pt = alt.Chart(pts).mark_text(dy=-12, fontSize=11, fontWeight="bold", color=INK).encode(
         x="예산:Q", y=f"{f}:Q", text="점:N")
     col.altair_chart((base_c + rule + pp + pt).properties(height=330), use_container_width=True)
 _fig(8, "예산별 경사위험 방지(좌측, 클수록 좋음)와 위험경계(우측, 작을수록 좋음) · 파란 점선: 현행 투입액 · "
-        "S1 = 현행 예산 δ=4, S2 = 예산 +30% δ=5")
+        "점선: 한 가지 기준만 쓴 선정(경사·통행량) · 실선: 위험×통행량 기준, 굵은 주황 = 제안 · "
+        "빈 원: 현행 · S1(현행 예산 δ=4) · S2(예산 +30% δ=5)")
 
 rows = [_row("현행 실제", cur), *_greedy_rows(float(B)),
         _grid_row("위험×통행량", r0, ctx), _grid_row(f"제안 δ = {dv:g}", r1, ctx)]
