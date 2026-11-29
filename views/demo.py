@@ -130,6 +130,11 @@ CSS = """
 .sk-map {height:420px; width:100%;}
 .sk-note {color:#8A93A3; font-size:0.8rem; margin-top:0.6rem;}
 @keyframes sk {0% {background-position:100% 50%} 100% {background-position:0 50%}}
+.stImage img, [data-testid="stImage"] img, [data-testid="stImageContainer"] img {aspect-ratio:1.6/1; object-fit:cover;
+  background:linear-gradient(90deg,#EEF1F5 25%,#F7F8FA 37%,#EEF1F5 63%); background-size:400% 100%;
+  animation:sk 1.3s ease infinite;}
+[class*="st-key-rec_"] button {justify-content:flex-start; text-align:left; padding:0.45rem 0.7rem;}
+[class*="st-key-rec_"] button p {font-size:0.82rem; line-height:1.4; text-align:left;}
 .ds-name {font-weight:600; color:#2B3348; font-size:0.9rem;}
 .ds-link {font-size:0.85rem; color:#5B6576 !important; text-decoration:none;}
 .st-key-need_heat button p, .st-key-need_slope button p, .st-key-need_icing button p, .st-key-need_flow button p
@@ -1403,18 +1408,36 @@ def _regions(G, geom, ctx, nodes, k=5) -> list[dict]:
         lab = np.argmin([np.hypot(*(xy - c).T) for c in cen], axis=0)
         cen = np.array([np.average(xy[lab == g], axis=0, weights=w[lab == g]) if (lab == g).any() else cen[g]
                         for g in range(k)])
-    out = []
-    for g in range(k):
-        mem = {n for n, l_ in zip(nl, lab) if l_ == g}
-        if not mem:
-            continue
+    groups = [{n for n, l_ in zip(nl, lab) if l_ == g} for g in range(k)]
+    groups = [g_ for g_ in groups if g_]
+
+    def _circ(mem):
         pts = [p_ for r in _paths(G, geom, mem, C_SEL, 1) for p_ in r["path"]]
         lo_, la_ = float(np.mean([p_[0] for p_ in pts])), float(np.mean([p_[1] for p_ in pts]))
         kx = 111_320 * math.cos(math.radians(la_))
         dd = np.hypot((np.array([p_[0] for p_ in pts]) - lo_) * kx, (np.array([p_[1] for p_ in pts]) - la_) * 111_320)
-        rad = float(np.percentile(dd, 80)) + 30            # 바깥 몇 개는 원 밖에 두고 핵심 범위만 — 원이 겹치지 않게
-        out.append({"nodes": mem, "lon": lo_, "lat": la_, "rad": float(np.clip(rad, 90, 320)),
-                    "ef": sum(ctx.risk[n] * ctx.flow[n] for n in mem)})
+        rad = float(np.percentile(dd, 80)) + 30            # 바깥 몇 개는 원 밖에 두고 핵심 범위만
+        return {"nodes": mem, "lon": lo_, "lat": la_, "rad": float(np.clip(rad, 60, 320)),
+                "ef": sum(ctx.risk[n] * ctx.flow[n] for n in mem)}
+
+    out = [_circ(g_) for g_ in groups]
+    while True:                                           # 원이 겹치면 한 권역으로 합친다
+        hit = None
+        for a_ in range(len(out)):
+            for b_ in range(a_ + 1, len(out)):
+                A, Bq = out[a_], out[b_]
+                kx = 111_320 * math.cos(math.radians(A["lat"]))
+                d_ = math.hypot((A["lon"] - Bq["lon"]) * kx, (A["lat"] - Bq["lat"]) * 111_320)
+                if d_ < (A["rad"] + Bq["rad"]) * 0.9:
+                    hit = (a_, b_)
+                    break
+            if hit:
+                break
+        if not hit:
+            break
+        a_, b_ = hit
+        merged = _circ(out[a_]["nodes"] | out[b_]["nodes"])
+        out = [o for q, o in enumerate(out) if q not in hit] + [merged]
     out.sort(key=lambda r: -r["ef"])
     return out
 
@@ -1602,6 +1625,20 @@ if omode == MODES[0]:
         d_add = st.select_slider("전이위험 가중치 δ", options=d_opts, value=1.0,
                                  key="demo_dadd", format_func=lambda v: f"{v:g}",
                                  help="0이면 기대 미끄러짐만 최대화합니다. 클수록 기존 열선 아래 하류를 이어서 깔아 경계쌍을 닫습니다.")
+        # 추천안 — 미리 계산해 둔 조합 중 경계가 줄면서 편익이 큰 두 가지
+        RECS = [("추천 1 · 소규모", 5e8, 2.0), ("추천 2 · 현행 예산만큼", round(cur["spent_won"], -6), 4.0)]
+
+        def _set_rec(b_, d_):
+            st.session_state["demo_badd"], st.session_state["demo_dadd"] = b_, d_
+
+        st.markdown("<div class='rp-fig' style='margin:0.4rem 0 0.2rem 0'>추천안</div>", unsafe_allow_html=True)
+        for nm_, b_, d_ in RECS:
+            rr = _addition(float(b_), float(d_))
+            on_ = abs(B_add - b_) < 1e6 and d_add == d_
+            st.button(f"{'▸ ' if on_ else ''}{nm_} — {b_/1e8:,.2f}억 · δ {d_:g}  \n"
+                      f"편익 +{rr['add_benefit']:,.0f}건 · 경계 {rr['base']['boundary']}→{rr['total']['boundary']}",
+                      key=f"rec_{nm_}", on_click=_set_rec, args=(b_, d_), use_container_width=True,
+                      type="secondary")
     ra = _addition(float(B_add), float(d_add))
     lut = {str(n): n for n in G.nodes()}
     new = {lut[k] for k in map(str, ra["new"]) if k in lut}
@@ -1618,12 +1655,12 @@ if omode == MODES[0]:
     # 권역 — 신규 구간을 위치 기준 5개로 묶어 원으로 표시, 이름표에 권역 안 경계 수 변화
     regs = _regions(G, geom, ctx, new, 5)
     b_before, b_after = _bounds(ctx.D_all, cur_links4), _bounds(ctx.D_all, cur_links4 | new)
-    labs, strong = [], []
-    for k_, r in enumerate(regs):
-        a0 = sum(1 for _, j_ in b_before if _in_region(G, r, j_))
-        a1 = sum(1 for _, j_ in b_after if _in_region(G, r, j_))
-        labs.append(f"권역 {k_ + 1} · 경계 {a0} > {a1}")
-        strong.append(a1 < a0)
+    cnt = [(sum(1 for _, j_ in b_before if _in_region(G, r, j_)), sum(1 for _, j_ in b_after if _in_region(G, r, j_)))
+           for r in regs]
+    keep = [q for q, r in enumerate(regs) if len(r["nodes"]) >= 2 or cnt[q][0] != cnt[q][1]]   # 한 구간뿐이고 변화 없는 권역은 생략
+    regs, cnt = [regs[q] for q in keep], [cnt[q] for q in keep]
+    labs = [f"권역 {k_ + 1} · 경계 {a0} > {a1}" for k_, (a0, a1) in enumerate(cnt)]
+    strong = [a1 < a0 for a0, a1 in cnt]
     with mapc:
         ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.4), "a-bg"),
               _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
@@ -1689,6 +1726,8 @@ regs_r = _regions(G, geom, ctx, S1, 6)
 bd0, bd1 = _bounds(ctx.D_all, S0), _bounds(ctx.D_all, S1)
 cnt0 = [sum(1 for _, j_ in bd0 if _in_region(G, r_, j_)) for r_ in regs_r]
 cnt1 = [sum(1 for _, j_ in bd1 if _in_region(G, r_, j_)) for r_ in regs_r]
+_keep = [q for q, r_ in enumerate(regs_r) if len(r_["nodes"]) >= 2 or cnt0[q] != cnt1[q]]
+regs_r, cnt0, cnt1 = [regs_r[q] for q in _keep], [cnt0[q] for q in _keep], [cnt1[q] for q in _keep]
 lab_a = [f"권역 {k_ + 1} · 경계 {c0}" for k_, c0 in enumerate(cnt0)]
 lab_b = [f"권역 {k_ + 1} · 경계 {c1}" + (f" (-{c0 - c1})" if c1 < c0 else "") for k_, (c0, c1) in enumerate(zip(cnt0, cnt1))]
 strong_b = [c1 < c0 for c0, c1 in zip(cnt0, cnt1)]
