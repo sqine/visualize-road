@@ -48,7 +48,8 @@ INK = "#2B3348"
 #   비교 기준(경사·통행량·위험×통행량) = 황토·청록·보라, 미설치·일반·배경 = 연회색
 COL_HEAT, COL_SEL, COL_RISK, COL_BND = "#1F6FEB", "#E0674A", "#B4401F", "#2E3A59"
 COL_SLOPE, COL_FLOW, COL_EF, COL_MUTED, COL_RULE = "#C9952B", "#2E7D6B", "#7A4FB5", "#D5DAE1", "#8A93A3"
-PLAN_COLORS = {"현행 실제": COL_HEAT, "경사 기준": COL_SLOPE, "통행량 기준": COL_FLOW,
+COL_NOW, COL_PRIMARY = "#9AA3B0", "#C23B22"     # 현행(비교 기준선) · 앱 주색
+PLAN_COLORS = {"현행 실제": COL_NOW, "경사 기준": COL_SLOPE, "통행량 기준": COL_FLOW,
                "위험×통행량": COL_EF, "제안": COL_SEL}
 
 
@@ -1116,7 +1117,7 @@ if phase == PHASES[1]:
         color=alt.Color("열선:N", scale=alt.Scale(domain=["미설치", "설치"], range=["#D5DAE1", "#1F6FEB"]),
                         legend=alt.Legend(**leg)),
         order=alt.Order("열선:N", sort="descending"),
-        tooltip=["구간", "열선", alt.Tooltip("km:Q", format=".2f")])
+        tooltip=[alt.Tooltip("구간:N", title="경사 구간"), alt.Tooltip("열선:N", title="열선"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")])
     txt = alt.Chart(lab).mark_text(align="left", dx=5, fontSize=11, color=INK).encode(
         y=alt.Y("구간:N", sort=cls_lab), x="km:Q", text="txt:N")
     # 경사별 낙상(미끄러질) 확률 — WinterLab MAA 경험분포
@@ -1127,7 +1128,7 @@ if phase == PHASES[1]:
     rk_ch = (alt.Chart(rc).mark_line(interpolate="step-after", color="#B4401F", strokeWidth=2.2).encode(
                  x=alt.X("경사:Q", title="경사도 (%)", scale=alt.Scale(domain=[0, 30])),
                  y=alt.Y("확률:Q", title="낙상(미끄러짐) 확률", scale=alt.Scale(domain=[0, 1.05])),
-                 tooltip=[alt.Tooltip("경사:Q", format=".2f"), alt.Tooltip("확률:Q", format=".3f")])
+                 tooltip=[alt.Tooltip("경사:Q", title="경사도 (%)", format=".2f"), alt.Tooltip("확률:Q", title="낙상 확률", format=".3f")])
              + alt.Chart(marks).mark_point(filled=True, size=55, color="#B4401F").encode(x="경사:Q", y="확률:Q")
              + alt.Chart(marks).mark_text(align="left", dx=6, dy=10, fontSize=11, color=INK).encode(
                  x="경사:Q", y="확률:Q", text="txt:N")
@@ -1145,7 +1146,7 @@ if phase == PHASES[1]:
             x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero"),
             color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#D5DAE1"]),
                             legend=alt.Legend(**leg)),
-            tooltip=["dong", "위험군", alt.Tooltip("km:Q", format=".2f")]).properties(height=H2, title="행정동별 위험군 골목길"),
+            tooltip=[alt.Tooltip("dong:N", title="위치"), alt.Tooltip("위험군:N", title="구분"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")]).properties(height=H2, title="행정동별 위험군 골목길"),
             use_container_width=True)
         right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장"
     else:
@@ -1288,7 +1289,7 @@ if phase == PHASES[1]:
                       x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(domain=[0, top], nice=False)),
                       y=alt.Y("%:Q", title="위험군 대비 (%)",
                                                                    scale=alt.Scale(domain=[0, 100])),
-                      color=ccol, tooltip=["지표", alt.Tooltip("예산:Q", format=".1f"), alt.Tooltip("%:Q", format=".1f")])
+                      color=ccol, tooltip=["지표", alt.Tooltip("예산:Q", title="예산 (억)", format=".1f"), alt.Tooltip("%:Q", title="위험군 대비 (%)", format=".1f")])
                   + alt.Chart(pd.DataFrame({"예산": [bud]})).mark_rule(strokeDash=[4, 3], color="#8A93A3").encode(x="예산:Q")
                   + alt.Chart(sp).mark_point(filled=True, size=90).encode(x="예산:Q", y="%:Q", color=ccol)
                   + alt.Chart(sp).mark_text(align="left", dx=8, dy=-8, fontSize=12, fontWeight="bold", color=INK)
@@ -1388,18 +1389,19 @@ def _scenario_section(num: int, fnum: int = 11):
                          "위험경계": v["bnd"], "예산": v["B"] / 1e8} for n, sb, v in cols])
     cloud = gdf[["_B", "δ", "경사위험방지", "전이위험_하류통행"]].assign(예산=gdf["_B"] / 1e8).rename(columns={"경사위험방지": "경사위험 방지",
                                                           "전이위험_하류통행": "하류 전이위험"})
-    SC_PAL = [COL_HEAT, COL_SEL, COL_RISK, COL_FLOW, COL_EF, COL_SLOPE, "#5E6878"]
+    # 현행 = 회색, 발표 시나리오 S1·S2 = 앱 주색(빨강) 계열, 추가한 시나리오 = 남색 계열
+    SC_PAL = [COL_NOW, "#E8806B", COL_PRIMARY, "#2E3A59", "#5B6B8C", "#8A97B5", "#B5BFD3"]
     sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=SC_PAL[:len(names)]), legend=None)
     bgc = alt.Chart(cloud).mark_circle(size=22, opacity=0.35).encode(
         x=alt.X("경사위험 방지:Q", title="경사위험 방지 (건) → 클수록 좋음"),
         y=alt.Y("하류 전이위험:Q", title="하류 전이위험 ↓ 작을수록 좋음"),
         color=alt.Color("예산:Q", scale=alt.Scale(scheme="greys", domain=[cloud["예산"].min() - 6, cloud["예산"].max()]),
                         legend=alt.Legend(title="예산 (억) · 전수 탐색", orient="top-left", gradientLength=120)),
-        tooltip=[alt.Tooltip("예산:Q", format=".2f"), "δ:Q", alt.Tooltip("경사위험 방지:Q", format=",.0f"),
+        tooltip=[alt.Tooltip("예산:Q", title="예산 (억)", format=".2f"), "δ:Q", alt.Tooltip("경사위험 방지:Q", format=",.0f"),
                  alt.Tooltip("하류 전이위험:Q", format=",.1f")])
     pts2 = alt.Chart(sp_).encode(x="경사위험 방지:Q", y="하류 전이위험:Q")
     scat = (bgc + pts2.mark_point(filled=True, size=170, stroke="white", strokeWidth=1.5, opacity=1).encode(
-                color=sc2, tooltip=["시나리오", "부제", alt.Tooltip("경사위험 방지:Q", format=",.1f"),
+                color=sc2, tooltip=["시나리오", alt.Tooltip("부제:N", title="조건"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
                                     alt.Tooltip("하류 전이위험:Q", format=",.1f"), "위험경계"])
             + pts2.mark_text(align="left", dx=10, dy=-8, fontSize=12, fontWeight="bold", color=INK).encode(text="시나리오:N"))
     cg = st.columns([1.6, 1], gap="large")
@@ -1691,11 +1693,11 @@ for col, f in zip(cb, ["경사위험 방지", "위험경계"]):
         y=alt.Y(f"{f}:Q", title=f + (" (건)" if f == "경사위험 방지" else " (곳)")),
         color=alt.Color("기준:N", scale=alt.Scale(domain=cdom, range=crng), sort=cdom,
                         legend=alt.Legend(orient="top", title=None, columns=4, labelLimit=0, symbolType="stroke", symbolStrokeWidth=3)),
-        tooltip=["기준", alt.Tooltip("예산:Q", format=".2f"), alt.Tooltip(f"{f}:Q", format=",.1f")])
+        tooltip=["기준", alt.Tooltip("예산:Q", title="예산 (억)", format=".2f"), alt.Tooltip(f"{f}:Q", format=",.1f")])
     rule = alt.Chart(pd.DataFrame({"예산": [cur["spent_won"] / 1e8]})).mark_rule(
         strokeDash=[4, 3], color=COL_HEAT).encode(x="예산:Q")
     pp = alt.Chart(pts).mark_point(filled=False, size=70, strokeWidth=2, color=INK).encode(x="예산:Q", y=f"{f}:Q",
-                                                                          tooltip=["점", f"{f}:Q"])
+                                                                          tooltip=[alt.Tooltip("점:N", title="시나리오"), f"{f}:Q"])
     pt = alt.Chart(pts).mark_text(dy=-12, fontSize=11, fontWeight="bold", color=INK).encode(
         x="예산:Q", y=f"{f}:Q", text="점:N")
     col.altair_chart((base_c + rule + pp + pt).properties(height=330), use_container_width=True)
