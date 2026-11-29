@@ -1,4 +1,4 @@
-"""예산 × δ 전수 탐색 그림 — 앱(views/optimize.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
+"""예산 × δ 전수 탐색 그림 — 앱(views/demo.py)과 스크립트(run_sensitivity_grid.py)가 함께 쓴다.
 
 세 그림
 -------

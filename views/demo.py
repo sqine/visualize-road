@@ -212,7 +212,6 @@ def _greedy_rows(B: float) -> list[dict]:
 @st.cache_data(show_spinner="예산별 효과 계산 중...")
 def _budget_curve(budgets: tuple, picks: tuple) -> pd.DataFrame:
     """예산별 경사위험 방지·위험경계 — 경사/통행량 기준(탐욕), 위험×통행량(δ=0), 제안(δ 하한)."""
-    ctx = _load()[3]
     g = _load()[4]
     rows = []
     for B, dpick in zip(budgets, picks):
@@ -732,7 +731,7 @@ def _add_data_dialog(missing: list[str]):
 
 
 if phase == PHASES[0]:
-    L0, E0, geom0, polys0, flow0, dong0, cat = _base()
+    cat = _base()[6]
     left, right = st.columns([1.15, 1], gap="large")
     with left:
         st.markdown("**지역**")
@@ -745,6 +744,7 @@ if phase == PHASES[0]:
         c = st.columns([2.2, 1.2], vertical_alignment="center")
         gu = c[0].selectbox("자치구", gus, index=gus.index(rgu) if rgu in gus else 0, key="demo_gu",
                             label_visibility="collapsed")
+        L0 = _base()[0]
         gm_gu = L0[(L0.gu == gu) & (L0.road_type == "골목길")]
         gu_ok = len(gm_gu) > 0 and gm_gu.slope_pct.notna().mean() >= R.LEVEL_MIN_COVERAGE
         c[1].markdown(_status(gu_ok, "이 자치구는 경사·표고 결합이 부족합니다."), unsafe_allow_html=True)
@@ -777,10 +777,6 @@ if phase == PHASES[0]:
         c[1].markdown(_status(not missing, need_msg), unsafe_allow_html=True)
 
         st.markdown("**자료**")
-        detail = {"heat": f"{av['heat_links']:,}구간 · {av['heat_len_m']/1000:,.2f} km",
-                  "slope": f"골목길의 {100*min(av['slope_cov'], av['z_cov']):.0f}% 결합",
-                  "icing": f"{n_ic:,}구간 (참고)" if n_ic else "이 지역 매칭 구간 없음 (참고)",
-                  "flow": f"골목길의 {100*av['flow_cov']:.0f}% 결합"}
         for name, key, desc, site, url in DATA_SOURCES:
             rc = st.columns([1.1, 0.7, 1.6], vertical_alignment="center")
             rc[0].markdown(f"<span class='ds-name'>{name}</span>", unsafe_allow_html=True)
@@ -906,7 +902,7 @@ if phase == PHASES[1]:
                 f"경계 하류 {len(down_)}곳 vs 일반 골목길 {len(gol_ - down_):,}곳")
     else:
         st.caption("이 지역에는 경계쌍이 없어 비교를 생략합니다.")
-    gu_polys, gu_labels = basemap._gu_rows()
+    gu_polys, _ = basemap._gu_rows()
     seoul_layers = [
         pdk.Layer("PolygonLayer", gu_polys, id="sv-gu", get_polygon="polygon", filled=False, stroked=True,
                   get_line_color=[120, 130, 150, 230], line_width_min_pixels=1.3),

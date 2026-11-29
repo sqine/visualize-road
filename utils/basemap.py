@@ -4,7 +4,7 @@
 인터넷이 안 되는 환경에서는 그 자리가 비므로, 저장소의 자치구 경계(seoul_gu.geojson)로
 연한 면·경계선·구 이름만 그린 배경을 대신 쓴다.
 
-선택은 app.py 사이드바의 '배경 지도'(st.session_state["basemap"])가 정하고 두 페이지가 함께 쓴다.
+선택은 app.py 사이드바 '설정'의 '배경 지도'(st.session_state["basemap"])가 정한다.
 """
 
 from __future__ import annotations

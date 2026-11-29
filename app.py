@@ -2,11 +2,7 @@
 
     streamlit run app.py
 
-페이지
-    views/visualize.py  시각화 (서울 전역 열선 현황 · 골목길 미끄러짐 위험 · 기대 미끄러짐)
-    views/optimize.py   최적배치 (지역 데이터 점검 · 위험구간 · MILP 예산/δ 탐색)
-    views/guide.py      설명 (README.md 렌더링 + GitHub 링크)
-    views/demo.py       시연 (사이드바 '시연 모드'를 켜면 나타남 — 문제·해법·결과·민감도)
+화면은 views/demo.py 하나다 — ⓪ 대상 지역 → ① 현행 진단 → ② 최적 배치.
 """
 
 import importlib
@@ -49,24 +45,15 @@ _reload_changed_utils()
 
 from utils import basemap as _bm  # noqa: E402  (재로드 뒤에 불러온다)
 
-# 설정 — 시연/분석 전환과 배경 지도. 위젯 값은 key 로 세션에 남는다.
-st.session_state.setdefault("demo_mode", os.environ.get("ROAD_APP_MODE", "demo").lower() != "analysis")
+# 설정 — 배경 지도. 위젯 값은 key 로 세션에 남는다.
 st.session_state.setdefault("basemap", _bm.OFFLINE if os.environ.get("ROAD_APP_BASEMAP", "").lower() == "offline"
                             else _bm.ONLINE)
 with st.sidebar.expander("설정", expanded=False):
-    st.toggle("시연 모드", key="demo_mode",
-              help="켜면 시연 화면(대상 지역 · 현행 진단 · 최적 배치)만 보입니다. 끄면 분석 화면으로 바뀝니다.")
     st.radio("배경 지도", _bm.CHOICES, key="basemap",
              help="기본 지도는 인터넷에서 지도 타일을 받아 옵니다. 인터넷이 안 되면 '간단'을 고르세요.")
-demo = st.session_state["demo_mode"]
 
-if demo:
-    # 시연은 한 화면만 — 페이지가 하나면 왼쪽 메뉴 목록이 숨는다. 설명(README)은 GitHub에서 본다.
-    pages = [st.Page("views/demo.py", title="시연", url_path="demo", default=True)]
-else:
-    pages = [st.Page("views/visualize.py", title="시각화", url_path="visualize", default=True),
-             st.Page("views/optimize.py", title="최적배치", url_path="optimize"),
-             st.Page("views/guide.py", title="설명", url_path="guide")]
+# 페이지가 하나면 왼쪽 메뉴 목록이 숨는다.
+pages = [st.Page("views/demo.py", title="시연", url_path="demo", default=True)]
 nav = st.navigation({TITLE: pages})
 try:
     nav.run()
