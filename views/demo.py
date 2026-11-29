@@ -324,19 +324,33 @@ def _photo_file(lid: str):
     return None
 
 
+PHOTO_RATIO = 1.6     # 로드뷰 캡처(약 2.6 : 1)를 가운데 기준으로 잘라 세로를 늘린 비율 (가로 : 세로)
+
+
 @st.cache_data(show_spinner=False)
-def _thumb(lid: str) -> str | None:
-    """툴팁용 작은 사진(data URI). 사진이 없으면 None."""
+def _photo_bytes(lid: str, max_w: int = 900) -> bytes | None:
+    """현장 사진을 가운데 기준으로 PHOTO_RATIO 비율로 잘라 JPEG 바이트로. 사진이 없으면 None."""
     f = _photo_file(lid)
     if f is None:
         return None
     from io import BytesIO
     from PIL import Image
     im = Image.open(f).convert("RGB")
-    im.thumbnail((300, 300))
+    w, h = im.size
+    cw = min(w, int(round(h * PHOTO_RATIO)))
+    im = im.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h))
+    if im.width > max_w:
+        im = im.resize((max_w, int(im.height * max_w / im.width)))
     buf = BytesIO()
-    im.save(buf, "JPEG", quality=72)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    im.save(buf, "JPEG", quality=82)
+    return buf.getvalue()
+
+
+@st.cache_data(show_spinner=False)
+def _thumb(lid: str) -> str | None:
+    """툴팁용 작은 사진(data URI). 사진이 없으면 None."""
+    b = _photo_bytes(lid, 300)
+    return None if b is None else "data:image/jpeg;base64," + base64.b64encode(b).decode()
 
 
 def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
@@ -409,7 +423,7 @@ def _boundary_popup(o: dict):
     st.markdown(f"**{o.get('kind', '')}** · {o['dong']} · 구간 {o['lid']}")
     f = _photo_file(o["lid"])
     if f is not None:
-        st.image(str(f), use_container_width=True)
+        st.image(_photo_bytes(o['lid']), width=620)
         if o["lid"] in PHOTO_NOTE:
             st.caption(PHOTO_NOTE[o["lid"]])
     else:
@@ -1056,7 +1070,7 @@ if phase == PHASES[1]:
                     with st.container(key=f"pcard_{pkey}_{k_}"):
                         f = _photo_file(it["lid"])
                         if f is not None:
-                            st.image(str(f), use_container_width=True)
+                            st.image(_photo_bytes(it['lid']), use_container_width=True)
                         a0, b0, n0 = it["facts"][0]
                         rest = " · ".join(f"{a} {b}" for a, b, _ in it["facts"][1:])
                         st.markdown(f"<div class='rp-fig' style='margin:0.1rem 0 0.9rem 0'><b>{k_+1}. {it['dong']}</b> · "
@@ -1083,29 +1097,34 @@ if phase == PHASES[1]:
     cur_m = float(rg["length_m"]) or 1.0
     st_m = float(steep.length_m.sum()) or 1.0
     cov0 = float(steep[steep.heat].length_m.sum()) / st_m
-    c4 = st.columns([1, 1.7], gap="large")
-    with c4[0]:
-        unit = st.number_input("설치 단가 (m당 만 원)", min_value=10, max_value=1000, step=5,
-                               value=int(round(R.M.COST_PER_M / 1e4)), key="demo_unit",
-                               help=f"기본 {R.M.COST_PER_M/1e4:,.0f}만 원(1.7 km 15억). 최근 사업은 m당 약 "
-                                    f"{UNIT_HIGH_WON/1e4:,.0f}만 원(1.3 km 16억)")
-        full = un_m * unit * 1e4 / 1e8
-        top = max(1.0, float(np.ceil(full)))
-        bud = st.slider("예산 (억 원)", min_value=0.0, max_value=top, value=top, step=max(0.5, round(top / 100, 1)),
-                        key=f"demo_full_bud_{int(top)}")
-        st.caption(f"위험군 미설치 {un_m/1000:,.1f} km를 모두 깔려면 {full:,.0f}억")
-    add_m = min(bud * 1e8 / (unit * 1e4), un_m)
-    cov1 = (float(steep[steep.heat].length_m.sum()) + add_m) / st_m
-    with c4[1]:
-        k3 = st.columns(3)
-        _metric(k3[0], "추가 설치 길이", f"{add_m/1000:,.1f} km",
-                f"현행 열선 {rg['length_m']/1000:,.2f} km의 {add_m/cur_m:.1f}배" if rg["length_m"] else None)
-        _metric(k3[1], "위험군 커버리지", f"{100*cov1:.1f}%", f"현행 {100*cov0:.1f}%")
-        _metric(k3[2], "연간 전기료 (추정)", f"{(rg['length_m'] + add_m) / 1700 * 0.4:,.1f}억",
-                "현행 + 추가 · 1.7 km당 4천만 원")
-        st.markdown(f"<div class='rp-fig'>위험군 골목길 커버리지 {100*cov0:.1f}% → {100*cov1:.1f}%</div>",
-                    unsafe_allow_html=True)
-        st.progress(min(cov1, 1.0))
+    @st.fragment
+    def _full_install():
+        """단가·예산을 바꿀 때 이 부분만 다시 그린다 (지도 등 페이지 전체를 다시 그리지 않음)."""
+        c4 = st.columns([1, 1.7], gap="large")
+        with c4[0]:
+            unit = st.number_input("설치 단가 (m당 만 원)", min_value=10, max_value=1000, step=5,
+                                   value=int(round(R.M.COST_PER_M / 1e4)), key="demo_unit",
+                                   help=f"기본 {R.M.COST_PER_M/1e4:,.0f}만 원(1.7 km 15억). 최근 사업은 m당 약 "
+                                        f"{UNIT_HIGH_WON/1e4:,.0f}만 원(1.3 km 16억)")
+            full = un_m * unit * 1e4 / 1e8
+            top = max(1.0, float(np.ceil(full)))
+            bud = st.slider("예산 (억 원)", min_value=0.0, max_value=top, value=top, step=max(0.5, round(top / 100, 1)),
+                            key=f"demo_full_bud_{int(top)}")
+            st.caption(f"위험군 미설치 {un_m/1000:,.1f} km를 모두 깔려면 {full:,.0f}억")
+        add_m = min(bud * 1e8 / (unit * 1e4), un_m)
+        cov1 = (float(steep[steep.heat].length_m.sum()) + add_m) / st_m
+        with c4[1]:
+            k3 = st.columns(3)
+            _metric(k3[0], "추가 설치 길이", f"{add_m/1000:,.1f} km",
+                    f"현행 열선 {rg['length_m']/1000:,.2f} km의 {add_m/cur_m:.1f}배" if rg["length_m"] else None)
+            _metric(k3[1], "위험군 커버리지", f"{100*cov1:.1f}%", f"현행 {100*cov0:.1f}%")
+            _metric(k3[2], "연간 전기료 (추정)", f"{(rg['length_m'] + add_m) / 1700 * 0.4:,.1f}억",
+                    "현행 + 추가 · 1.7 km당 4천만 원")
+            st.markdown(f"<div class='rp-fig'>위험군 골목길 커버리지 {100*cov0:.1f}% → {100*cov1:.1f}%</div>",
+                        unsafe_allow_html=True)
+            st.progress(min(cov1, 1.0))
+
+    _full_install()
     _tbl(1, "단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로). 참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문). "
             "전기료: 1.7 km당 연 4천만 원(은평시민신문 2023). 예산은 위험군 미설치 구간 길이에 단가를 곱해 환산.")
     st.stop()
