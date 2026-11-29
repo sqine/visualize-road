@@ -823,6 +823,18 @@ def _go(ph):
     st.session_state["demo_phase"] = ph
 
 
+if st.session_state.get("_last_phase") != phase:          # 단계가 바뀌면 화면 맨 위로
+    if st.session_state.get("_last_phase") is not None:
+        import streamlit.components.v1 as _cv1
+        _cv1.html("<script>const d=window.parent.document;"
+                  "function up(){const e=d.querySelector('[data-testid=\"stMain\"]')||d.querySelector('section.main');"
+                  "if(e){e.scrollTop=0;} window.parent.scrollTo(0,0);}"
+                  "up(); [100,300,700,1200,2000].forEach(t=>setTimeout(up,t));</script>"
+                  f"<!-- {phase} {st.session_state.get('_scroll_n', 0)} -->", height=0)   # 내용이 같으면 다시 실행되지 않는다
+        st.session_state["_scroll_n"] = st.session_state.get("_scroll_n", 0) + 1
+    st.session_state["_last_phase"] = phase
+
+
 def _sidebar_steps():
     """사이드바 — 단계 이동과 지금 고른 내용 한 줄씩 (색 강조 없이)."""
     rgv = _region(rgu, rdongs, rpreset)
@@ -1225,21 +1237,15 @@ if phase == PHASES[1]:
         dd_ = gm.assign(위험군=np.where(gm.steep, "위험군", "일반")).groupby(["dong", "위험군"]).length_m.sum().div(1000)
         dd_ = dd_.rename("km").reset_index()
         order_d = list(dd_[dd_.위험군 == "위험군"].sort_values("km", ascending=False).dong)
-        avg_ = dd_.groupby("위험군").km.mean().reset_index().assign(dong="동 평균")     # 비교용 평균 막대
-        dd_ = pd.concat([dd_, avg_], ignore_index=True)
-        order_d = order_d + ["동 평균"]
-        m_risk = float(avg_.loc[avg_.위험군 == "위험군", "km"].iloc[0]) if (avg_.위험군 == "위험군").any() else 0.0
         c2[2].altair_chart((alt.Chart(dd_).mark_bar(cornerRadiusEnd=3).encode(
             y=alt.Y("dong:N", sort=order_d, title=None, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
             x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero"),
             color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#D5DAE1"]),
                             legend=alt.Legend(**leg)),
-            opacity=alt.condition(alt.datum.dong == "동 평균", alt.value(0.55), alt.value(1.0)),
             tooltip=[alt.Tooltip("dong:N", title="위치"), alt.Tooltip("위험군:N", title="구분"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")])
-            + alt.Chart(pd.DataFrame({"km": [m_risk]})).mark_rule(strokeDash=[4, 3], color="#5B6576").encode(x="km:Q")
             ).properties(height=H2, title="행정동별 위험군 골목길"),
             use_container_width=True)
-        right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장, 점선 = 동 평균 위험군 연장"
+        right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장"
     else:
         c2[2].altair_chart(alt.Chart(g2).mark_bar(color="#B4401F").encode(
             y=alt.Y("slope_pct:Q", bin=alt.Bin(step=2.5), title="경사도 (%)"),
@@ -1604,28 +1610,31 @@ def _scenario_section(num: int, fnum: int = 11):
                   "S1·S2: 발표 시나리오 · 추가 설치 시나리오는 현행 열선을 두고 예산만큼 더한 결과(예산 = 현행 + 추가)")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
-    snames = [short[n] for n in names]
     rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
         "경사위험 방지: 선정 구간의 기대 미끄러짐(낙상 확률 × 평균 유동인구) 합\n"
         "위험경계: 상류에만 열선이 있고 하류가 비어 있는 경계쌍 수\n"
         "하류 전이위험: 남은 경계쌍마다 하류 유동인구 × 하류 낙상 확률의 합(발표 표 기준)") + "</div>",
         unsafe_allow_html=True)
-    mini = rc_.columns(3, gap="small")
-    for col, (lab, fmt, better) in zip(mini, [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", "d", "작을수록 좋음"),
-                                             ("하류 전이위험", ",.0f", "작을수록 좋음")]):
-        d_ = long_s[long_s["지표"] == lab]
-        bb = alt.Chart(d_).encode(
-            x=alt.X("이름:N", sort=snames, title=None, scale=alt.Scale(paddingInner=0.25, paddingOuter=0.1),
-                    axis=alt.Axis(labelAngle=0, labelFontSize=11, labelColor=INK, ticks=False, domain=False,
-                                  labelOverlap=False)),
-            y=alt.Y("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.18)))
-        col.altair_chart((bb.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
-                              color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
-                          + bb.mark_text(dy=-7, fontSize=10, fontWeight="bold", color=INK)
-                          .encode(text=alt.Text("값:Q", format=fmt)))
-                         .properties(height=380, title=alt.TitleParams(
-                             lab.replace(" (건)", "").replace(" (곳)", "") + (" ↑" if better.startswith("클") else " ↓"),
-                             fontSize=11, anchor="middle", limit=0)),
+    # 지표마다 얇은 한 줄 — 같은 축 위에 현행·S1·S2 점 (세 줄을 위아래로)
+    for lab, fmt, better in [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", ",.0f", "작을수록 좋음"),
+                             ("하류 전이위험", ",.0f", "작을수록 좋음")]:
+        d_ = long_s[long_s["지표"] == lab].copy()
+        d_["t"] = d_.apply(lambda r: f"{r['이름']} {r['값']:{fmt}}", axis=1)
+        d_ = d_.sort_values("값")
+        d_["dy"] = [(-14 if q % 2 == 0 else 16) for q in range(len(d_))]       # 값 순으로 위·아래 번갈아 — 가까운 점끼리 겹치지 않게
+        hi = float(d_["값"].max()) * 1.12
+        ax = alt.X("값:Q", title=None, scale=alt.Scale(domain=[0, hi], nice=False),
+                   axis=alt.Axis(labels=False, ticks=False, domain=False, grid=False))
+        line = alt.Chart(pd.DataFrame({"a": [0], "b": [hi]})).mark_rule(color="#D5DAE1", strokeWidth=3).encode(
+            x=alt.X("a:Q", scale=alt.Scale(domain=[0, hi], nice=False), axis=None), x2="b:Q")
+        dots = alt.Chart(d_).mark_circle(size=170, opacity=1, stroke="white", strokeWidth=1.5).encode(
+            x=ax, color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
+        up_ = alt.Chart(d_[d_["dy"] < 0]).mark_text(dy=-14, fontSize=11, fontWeight="bold", color=INK).encode(x=ax, text="t:N")
+        dn_ = alt.Chart(d_[d_["dy"] > 0]).mark_text(dy=16, fontSize=11, fontWeight="bold", color=INK).encode(x=ax, text="t:N")
+        rc_.markdown(f"<div style='font-size:0.82rem;font-weight:600;color:{INK};margin:0.6rem 0 0 0'>"
+                     f"{lab.replace(' (건)', '').replace(' (곳)', '')} <span style='font-weight:400;color:#8A93A3'>· {better}</span></div>",
+                     unsafe_allow_html=True)
+        rc_.altair_chart((line + dots + up_ + dn_).properties(height=78, padding={"top": 18, "bottom": 18, "left": 6, "right": 6}),
                          use_container_width=True)
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
