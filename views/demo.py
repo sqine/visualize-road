@@ -336,7 +336,7 @@ def _ramp(v: float) -> list[int]:
     return [int(r * 255), int(g * 255), int(b * 255), 235]
 
 
-def _dashed(path: list, on_m: float = 55.0, off_m: float = 35.0) -> list[list]:
+def _dashed(path: list, on_m: float = 22.0, off_m: float = 16.0) -> list[list]:
     """선을 on_m 길이 조각으로 잘라 점선처럼 그린다 (지도 단위, 시연 확대 수준 기준)."""
     if len(path) < 2:
         return [path]
@@ -367,7 +367,8 @@ def _dashed(path: list, on_m: float = 55.0, off_m: float = 35.0) -> list[list]:
 
 
 def _dash_rows(rows: list[dict]) -> list[dict]:
-    return [dict(r, path=p) for r in rows for p in _dashed(r["path"])]
+    out = [dict(r, path=p, dash=True) for r in rows for p in _dashed(r["path"])]
+    return out
 
 
 def _paths(G, geom, nodes, color, width, tag="") -> list[dict]:
@@ -384,15 +385,16 @@ def _paths(G, geom, nodes, color, width, tag="") -> list[dict]:
         out.append({"path": path, "color": color(n) if callable(color) else color,
                     "width": width(n) if callable(width) else width,
                     "title": tag or f"구간 {lid}",
-                    "body": f"{a.get('dong') or '-'} · 경사 {'-' if s is None else f'{s:.1f}'}% · "
-                            f"유동인구 {a.get('flow_sum') or 0:.1f}"})
+                    "body": f"{a.get('dong') or '-'} · 경사도 {'-' if s is None else f'{s:.1f}'}% · "
+                            f"평균 유동인구 {a.get('flow_sum') or 0:.1f}"})
     return out
 
 
 def _path_layer(data, lid) -> pdk.Layer:
+    dash = bool(data) and isinstance(data[0], dict) and data[0].get("dash")
     return pdk.Layer("PathLayer", data=data, id=lid, get_path="path", get_color="color",
                      get_width="width", width_units='"pixels"', width_min_pixels=1,
-                     cap_rounded=True, joint_rounded=True, pickable=True)
+                     cap_rounded=not dash, joint_rounded=True, pickable=True)   # 점선은 끝을 둥글게 하면 틈이 메워진다
 
 
 # 경계쌍 표시 — GPS 방향 표시처럼 원 안의 삼각형이 상류 → 하류(녹은 물이 흐르는 쪽)를 가리킨다
@@ -1050,7 +1052,7 @@ if phase == PHASES[1]:
     geom_r = _base()[2] if not rpreset else geom
 
     srcs = ["열선 2026.5", "수치지형도 1:1,000", "유동인구 B030 · 평일 06~11시" if has_flow else "유동인구 없음",
-            "미끄러질 확률 WinterLab"]
+            "낙상 확률 WinterLab"]
     st.markdown(f"<div class='rp-src-line'>서울 {_rgu} {REGION_BADGES}<span class='sep'>|</span>"
                 + " · ".join(srcs) + "</div>", unsafe_allow_html=True)
     # ── 1. 현행 열선 실태 (선택 지역 기준) ───────────────────────────────
@@ -1137,7 +1139,7 @@ if phase == PHASES[1]:
             f"경사 5.56% 이상 · 골목길의 {100*steep.length_m.sum()/max(gm.length_m.sum(),1):.0f}%")
     _metric(k[2], "위험군 열선 커버리지", f"{100*cov_:.1f}%", f"현행 열선 {len(cur_links_r)}구간")
     _metric(k[3], "현행 경사위험 방지", "-" if rg["benefit"] is None else f"{rg['benefit']:,.1f}건",
-            "미끄러질 확률 × 유동인구" if has_flow else "유동인구 자료 필요")
+            "낙상 확률 × 평균 유동인구" if has_flow else "유동인구 자료 필요")
     if dvals and ovals:
         # 분포 — 1:1 평균 비교 대신 경계 하류와 일반 골목길의 경사도·낙상 확률 분포(구간 비율)
         def _dist(vals_d, vals_o, edges, lab, fmt):
@@ -1239,7 +1241,7 @@ if phase == PHASES[1]:
         right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장, 점선 = 동 평균 위험군 연장"
     else:
         c2[2].altair_chart(alt.Chart(g2).mark_bar(color="#B4401F").encode(
-            y=alt.Y("slope_pct:Q", bin=alt.Bin(step=2.5), title="경사 (%)"),
+            y=alt.Y("slope_pct:Q", bin=alt.Bin(step=2.5), title="경사도 (%)"),
             x=alt.X("sum(length_m):Q", title="연장 (m)")).properties(height=H2 + 21), use_container_width=True)
         right_txt = "우측: 경사별 골목길 연장 분포"
     _fig(4, "좌측: 경사 구간별 골목길 연장과 열선 설치 비율 · 가운데: 경사별 낙상 확률(점선 = 위험군 기준 5.56%) · " + right_txt,
@@ -1391,8 +1393,8 @@ if phase == PHASES[1]:
          info="단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로)\n"
               "참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문)\n전기료: 1.7 km당 연 4천만 원(은평시민신문 2023)")
     st.markdown("")
-    nb = st.columns([1, 1.2, 1])
-    nb[1].button("최적 배치로 →", type="primary", on_click=_go, args=(PHASES[2],), use_container_width=True,
+    nb = st.columns([1.15, 1])                        # ⓪의 '현행 진단으로' 버튼과 같은 폭·왼쪽 정렬
+    nb[0].button("최적 배치로 →", type="primary", on_click=_go, args=(PHASES[2],), use_container_width=True,
                  key="next_to_opt")
     st.stop()
 
@@ -1637,7 +1639,7 @@ cur_links4 = set(R.M.installed_links(G, golmok_only=True))
 if omode == MODES[0]:
     st.header("5. 어디에 더 깔까 — 현행 열선 유지",
               help="현행 열선은 그대로 두고 추가 예산만큼 새 구간을 고릅니다. "
-                   "편익 = 미끄러질 확률 × 유동인구, 벌점 = δ × 남는 경계쌍의 하류 위험. "
+                   "편익 = 낙상 확률 × 평균 유동인구, 벌점 = δ × 남는 경계쌍의 하류 위험. "
                    f"설치비는 m당 {R.M.COST_PER_M/1e4:,.0f}만 원으로 환산합니다.")
     heat4 = [n for n in G.nodes() if G.nodes[n].get("heating_installed_precise")]
     mapc, stat = st.columns([2.3, 1], gap="large")
@@ -1702,14 +1704,14 @@ if omode == MODES[0]:
             "큰 원: 추가 설치 권역",
          info="권역: 추가 설치 구간의 위치를 길이 가중 k-평균으로 5개로 묶은 것, 기대 미끄러짐이 큰 순\n"
               "경계 a > b: 권역 안에 하류가 있는 경계쌍 수, 설치 전 > 후 (굵은 원 = 줄어든 권역)\n"
-              "편익 = 미끄러질 확률 × 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
+              "편익 = 낙상 확률 × 평균 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
 
     if new:
         nd = pd.DataFrame([{
             "행정동": G.nodes[n].get("dong"), "구간": str(G.nodes[n].get("link_id") or n),
             "길이 (m)": round(G.nodes[n].get("length_m") or 0),
-            "경사 (%)": None if G.nodes[n].get("slope_pct") is None else round(G.nodes[n].get("slope_pct"), 1),
-            "유동인구": round(ctx.flow[n], 1), "기대 미끄러짐": round(ctx.risk[n] * ctx.flow[n], 1),
+            "경사도 (%)": None if G.nodes[n].get("slope_pct") is None else round(G.nodes[n].get("slope_pct"), 1),
+            "평균 유동인구": round(ctx.flow[n], 1), "기대 미끄러짐": round(ctx.risk[n] * ctx.flow[n], 1),
             "현행 열선과 이어짐": any(m in cur_links4 for m in G.neighbors(n)),
             "로드뷰": f"https://map.kakao.com/link/roadview/{G.nodes[n]['lat']:.6f},{G.nodes[n]['lon']:.6f}",
         } for n in new]).sort_values("기대 미끄러짐", ascending=False).reset_index(drop=True)
@@ -1791,7 +1793,7 @@ top = set(sorted(ctx.cand, key=lambda n: ef[n], reverse=True)[:TOPK])
 gs = _greedy_sets(float(B))
 crit = [("경사 기준", gs["경사 기준"], "경사가 급한 순"),
         ("통행량 기준", gs["통행량 기준"], "유동인구가 많은 순"),
-        ("기대값 (위험×통행량)", S0, "미끄러질 확률 × 유동인구")]
+        ("기대값 (위험×통행량)", S0, "낙상 확률 × 평균 유동인구")]
 pts_ = []
 for lab, S, how in crit:
     for n in ctx.cand:
@@ -1913,7 +1915,7 @@ with s[0]:
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
 _fig(10, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
-        "우측: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액")
+        "우측: 예산별 권장 δ 범위(실선 = 하한, 회색 점선 = 상한), 세로 점선 = 현행 투입액")
 
 _scenario_section(8)
 _footer()
