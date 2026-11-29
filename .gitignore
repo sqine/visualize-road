@@ -105,3 +105,7 @@ data/_upload_*
 # 캠퍼스에서 받아오는 이미지/raster
 data/foot_traffic_*.png
 data/foot_traffic_*.tif
+
+# 시연 계산 캐시 (views/demo.py 의 _disk_cache) · 편의시설 위치
+!data/demo_cache/
+!data/demo_poi.csv
