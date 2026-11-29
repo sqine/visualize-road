@@ -49,8 +49,9 @@ INK = "#2B3348"
 COL_HEAT, COL_SEL, COL_RISK, COL_BND = "#1F6FEB", "#E0674A", "#B4401F", "#2E3A59"
 COL_SLOPE, COL_FLOW, COL_EF, COL_MUTED, COL_RULE = "#C9952B", "#2E7D6B", "#7A4FB5", "#D5DAE1", "#8A93A3"
 COL_NOW, COL_PRIMARY = "#9AA3B0", "#C23B22"     # 현행(비교 기준선) · 앱 주색
-PLAN_COLORS = {"현행 실제": COL_NOW, "경사 기준": COL_SLOPE, "통행량 기준": COL_FLOW,
-               "위험×통행량": COL_EF, "제안": COL_SEL}
+# 전략 비교 — 비교 대상은 회색 단계, 제안만 주색
+PLAN_COLORS = {"현행 실제": "#C9CFD8", "경사 기준": "#AEB6C2", "통행량 기준": "#8A93A3",
+               "위험×통행량": "#5E6878", "제안": "#C23B22"}
 
 
 def _alt_theme():
@@ -498,13 +499,12 @@ def _bounds(D_all, S) -> list[tuple]:
     return [(i, j) for (i, j) in D_all if i in S and j not in S]
 
 
-@st.dialog("현장 보기", width="large")
 def _boundary_popup(o: dict):
     """지도에서 누른 지점 — 로드뷰 사진과 수치 (경계쌍 · 문제 구간 공용)."""
     st.markdown(f"**{o.get('kind', '')}** · {o['dong']} · 구간 {o['lid']}")
     f = _photo_file(o["lid"])
     if f is not None:
-        st.image(_photo_bytes(o['lid']), width=620)
+        st.image(_photo_bytes(o['lid']), use_container_width=True)
         if o["lid"] in PHOTO_NOTE:
             st.caption(PHOTO_NOTE[o["lid"]])
     else:
@@ -513,11 +513,23 @@ def _boundary_popup(o: dict):
     if facts:
         c = st.columns(len(facts))
         for col, (lab, val, note) in zip(c, facts):
-            _metric(col, lab, val, note or None)
+            if str(val)[:1].isdigit() or str(val)[:1] in "-+":
+                _metric(col, lab, val, note or None)
+            else:                                   # 이름 같은 긴 글자 — 잘리지 않게 작게
+                col.markdown(f"<div style='font-size:0.85rem;color:#5B6576'>{lab}</div>"
+                             f"<div style='font-size:1.15rem;font-weight:600;color:{INK};line-height:1.35'>{val}</div>"
+                             + (f"<div class='rp-fig' style='margin:0.2rem 0 0 0'>{note}</div>" if note else ""),
+                             unsafe_allow_html=True)
     st.link_button("카카오맵 로드뷰에서 보기",
                    f"https://map.kakao.com/link/roadview/{o['lat']:.6f},{o['lon']:.6f}",
                    use_container_width=True)
 
+
+
+try:                                                  # 사진 크기에 맞춘 중간 폭 (구버전은 'medium' 이 없어 작은 폭)
+    _boundary_popup = st.dialog("현장 보기", width="medium")(_boundary_popup)
+except Exception:
+    _boundary_popup = st.dialog("현장 보기")(_boundary_popup)
 
 def _metric(col, label, value, note=None, good=None):
     """보고서용 수치. note 는 설명 문구(화살표 없음), good 은 증감 표시(줄면 초록)."""
@@ -597,8 +609,8 @@ def _problem_items(rt: pd.DataFrame, kind: str, n: int = 4) -> list[dict]:
         med = gm.flow.median()
         for r in a.itertuples():
             out.append(item(r, PROB_TYPES["A"],
-                            [["유동인구", f"{r.flow:.1f}", f"골목길 중앙값 {med:.1f}"],
-                             ["경사", f"{r.slope_pct:.1f}%", ""],
+                            [["평균 유동인구", f"{r.flow:.1f}", f"골목길 중앙값 {med:.1f}"],
+                             ["경사도", f"{r.slope_pct:.1f}%", ""],
                              ["기대 미끄러짐", f"{r.expected_slips:.2f}건", "열선이 막는 양"]]))
     elif kind == "C":
         poi = _poi()
@@ -622,16 +634,16 @@ def _problem_items(rt: pd.DataFrame, kind: str, n: int = 4) -> list[dict]:
             for r, pname, dist, cat in picked:
                 out.append(item(r, PROB_TYPES["C"],
                                 [["가까운 편의시설", pname, (f"{cat} · " if not pname.startswith(cat) else "") + f"{dist:.0f} m"],
-                                 ["유동인구", f"{r.flow:.1f}", f"골목길 상위 {100*(gm.flow > r.flow).mean():.0f}%"],
-                                 ["경사", f"{r.slope_pct:.1f}%", f"미끄러질 확률 {r.risk:.3f}"]],
+                                 ["평균 유동인구", f"{r.flow:.1f}", f"골목길 상위 {max(1.0, 100*(gm.flow > r.flow).mean()):.0f}%"],
+                                 ["경사도", f"{r.slope_pct:.1f}%", f"낙상 확률 {r.risk:.3f}"]],
                                 extra=pname))
     else:
         b = gm[gm.boundary_down].sort_values("max_inflow_drop_m", ascending=False).head(n)
         for r in b.itertuples():
             out.append(item(r, PROB_TYPES["B"],
                             [["낙차", f"{r.max_inflow_drop_m:.1f} m", "상류 열선 구간 → 하류"],
-                             ["하류 경사", "-" if pd.isna(r.slope_pct) else f"{r.slope_pct:.1f}%", ""],
-                             ["미끄러질 확률", "-" if pd.isna(r.risk) else f"{r.risk:.3f}", ""]]))
+                             ["하류 경사도", "-" if pd.isna(r.slope_pct) else f"{r.slope_pct:.1f}%", ""],
+                             ["낙상 확률", "-" if pd.isna(r.risk) else f"{r.risk:.3f}", ""]]))
     return out
 
 
@@ -1326,6 +1338,35 @@ if gdf is None:
     st.stop()
 
 # ── 2. 최적 배치 ─────────────────────────────────────────────────────
+@st.dialog("시나리오 추가")
+def _new_scenario():
+    """재배치(예산 × δ 전수 탐색에서) 또는 추가 설치 시나리오를 더한다 — 지도·비교에 함께 나온다."""
+    budgets_ = sorted(gdf["_B"].unique())
+    curB_ = min(budgets_, key=lambda b: abs(b - cur["spent_won"]))
+    user_sc = st.session_state.setdefault("demo_scen", [])
+    kind = st.radio("방식", ["재배치", "추가 설치"], horizontal=True,
+                    help="재배치: 예산 전체로 새로 배치 · 추가 설치: 현행 열선을 두고 예산만큼 더한다")
+    if kind == "재배치":
+        Bn = st.select_slider("예산", options=budgets_, value=curB_,
+                              format_func=lambda b: f"{b/1e8:,.2f}억" + (" (현행)" if b == curB_ else ""))
+        knee_ = R.grid_summary(gdf, "감소%_하류통행").set_index("_B").at[Bn, "하한δ"]
+        dops = sorted(gdf.loc[gdf["_B"] == Bn, "δ"])
+        dn = st.select_slider("δ", options=dops, value=knee_ if knee_ in dops else 1.0,
+                              format_func=lambda v: f"{v:g}" + (" (전환점)" if v == knee_ else ""))
+    else:
+        Bn = st.select_slider("추가 예산", options=[1e8, 2e8, 3e8, 5e8, 7.5e8, 10e8, 15e8, round(cur["spent_won"], -6)],
+                              value=5e8, format_func=lambda b: f"{b/1e8:,.2f}억")
+        dn = st.select_slider("δ", options=[0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0], value=1.0,
+                              format_func=lambda v: f"{v:g}")
+    name = st.text_input("이름", value=f"S{len(user_sc) + 3}")
+    if st.button("추가", type="primary", use_container_width=True):
+        user_sc.append((name, ("추가 " if kind == "추가 설치" else "") + f"{Bn/1e8:,.2f}억 · δ {dn:g}", kind,
+                        float(Bn), float(dn)))
+        if kind == "재배치":
+            st.session_state["demo_sc_pick"] = name
+        st.rerun()
+
+
 # ── 시나리오 비교 (발표 표 형식) ─────────────────────────────────────
 def _scenario_section(num: int, fnum: int = 11):
     st.header(f"{num}. 시나리오 비교", help="재배치: 예산 전체로 새로 선정 · 추가 설치: 현행 열선을 두고 예산만큼 더함(예산은 현행 + 추가) · S1·S2: 발표 시나리오")
@@ -1335,31 +1376,6 @@ def _scenario_section(num: int, fnum: int = 11):
     base_sc = [("S1 · 재배치", "예산 동결", "재배치", curB_, 4.0), ("S2 · 효율 최대", "예산 +30%", "재배치", s2B_, 5.0)]
     user_sc = st.session_state.setdefault("demo_scen", [])
 
-    @st.dialog("시나리오 추가")
-    def _new_scenario():
-        kind = st.radio("방식", ["재배치", "추가 설치"], horizontal=True,
-                        help="재배치: 예산 전체로 새로 배치 · 추가 설치: 현행 열선을 두고 예산만큼 더한다")
-        if kind == "재배치":
-            Bn = st.select_slider("예산", options=budgets_, value=curB_,
-                                  format_func=lambda b: f"{b/1e8:,.2f}억" + (" (현행)" if b == curB_ else ""))
-            dn = st.select_slider("δ", options=sorted(gdf.loc[gdf["_B"] == Bn, "δ"]), value=1.0,
-                                  format_func=lambda v: f"{v:g}")
-        else:
-            Bn = st.select_slider("추가 예산", options=[1e8, 2e8, 3e8, 5e8, 7.5e8, 10e8, 15e8, round(cur["spent_won"], -6)],
-                                  value=5e8, format_func=lambda b: f"{b/1e8:,.2f}억")
-            dn = st.select_slider("δ", options=[0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0], value=1.0,
-                                  format_func=lambda v: f"{v:g}")
-        name = st.text_input("이름", value=f"S{len(base_sc) + len(user_sc) + 1}")
-        if st.button("추가", type="primary", use_container_width=True):
-            user_sc.append((name, ("추가 " if kind == "추가 설치" else "") + f"{Bn/1e8:,.2f}억", kind, float(Bn), float(dn)))
-            st.rerun()
-
-    b1, b2, _ = st.columns([1, 1, 3])
-    if b1.button("＋ 시나리오 추가", use_container_width=True, key=f"scen_add_{num}"):
-        _new_scenario()
-    if user_sc and b2.button("추가한 시나리오 지우기", type="tertiary", use_container_width=True, key=f"scen_clr_{num}"):
-        user_sc.clear()
-        st.rerun()
     cols = [("현행 실제", "", {"B": cur["spent_won"], "d": None, "n": len(cur_links4), "len": cur["length_m"],
                               "ben": cur["benefit"], "bnd": cur["boundary"], "exp": cur["exposure"]})]
     for name, sub, kind, Bv, dv_ in base_sc + list(user_sc):
@@ -1451,10 +1467,10 @@ def _scenario_section(num: int, fnum: int = 11):
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
                      use_container_width=True)
-    _fig(fnum, "위: 가로 경사위험 방지 · 세로 하류 전이위험, 회색 점·선 = 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선"
-               "(진할수록 큰 예산, 점선 = 현행·+30% 예산선), "
-               "색 점 = 시나리오 — 오른쪽 아래일수록 좋음 · 아래: 지표별 비교 · "
-               "S1·S2는 발표 시나리오, 추가 설치는 현행 열선을 두고 예산만큼 더한 결과(예산은 현행 + 추가)")
+    _fig(fnum, "오른쪽 아래일수록 좋음 — 같은 예산선 위에서 S1·S2가 현행보다 편익은 크고 전이위험은 작다",
+         info="위: 가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
+              "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n아래: 지표별 비교\n"
+              "S1·S2: 발표 시나리오 · 추가 설치 시나리오는 현행 열선을 두고 예산만큼 더한 결과(예산 = 현행 + 추가)")
 
 
 MODES = ["추가 설치 (현행 열선 유지)", "재배치 (발표 S1 · S2)"]
@@ -1549,58 +1565,10 @@ if omode == MODES[0]:
                         font_settings={"sdf": True}, outline_width=3, outline_color=[255, 255, 255, 230])]
         st.pydeck_chart(_deck(G, OUT4, ly, 600, 14.0), use_container_width=True, height=600)
     _fig(6, "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류 · "
-            "큰 원: 추가 설치 권역(아래에서 확대)",
+            "큰 원: 추가 설치 권역",
          info="권역: 추가 설치 구간의 위치를 길이 가중 k-평균으로 5개로 묶은 것, 기대 미끄러짐이 큰 순\n"
               "편익 = 미끄러질 확률 × 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
 
-    # ── 권역별 확대 — 카드를 누르면 왼쪽 지도가 그 권역으로 확대된다 ─────────────
-    if comps:
-        st.markdown("##### 권역별 확대")
-        st.session_state.setdefault("demo_cl", 0)
-        if st.session_state["demo_cl"] >= len(comps):
-            st.session_state["demo_cl"] = 0
-        kx0 = 111_320 * math.cos(math.radians(37.6))
-        info = []
-        for k_, c in enumerate(comps):
-            lo_, la_, rad = circ[k_]
-            inside = {n for n in G.nodes() if math.hypot((G.nodes[n]["lon"] - lo_) * kx0,
-                                                        (G.nodes[n]["lat"] - la_) * 111_320) <= rad}
-            ch = inside & set(cur_links4)
-            b0 = [p_ for p_ in _bounds(ctx.D_all, cur_links4) if p_[1] in inside]
-            b1 = [p_ for p_ in _bounds(ctx.D_all, cur_links4 | new) if p_[1] in inside]
-            info.append({"k": k_, "c": c, "old": ch, "dong": ", ".join(sorted({str(G.nodes[n].get("dong")) for n in c})),
-                         "new_m": sum(G.nodes[n].get("length_m") or 0 for n in c),
-                         "old_m": sum(G.nodes[n].get("length_m") or 0 for n in ch),
-                         "ef": sum(ctx.risk[n] * ctx.flow[n] for n in c), "b0": len(b0), "b1": len(b1), "rad": rad})
-        zc = st.columns([1.7, 1], gap="medium")
-        it = info[st.session_state["demo_cl"]]
-        with zc[0]:
-            lo_, la_, rad = circ[it["k"]]
-            zz = float(np.clip(math.log2(40_075_016 * math.cos(math.radians(la_)) * 230 / (256 * 2.3 * rad)), 13.5, 17.5))
-            lyz = [_path_layer(_paths(G, geom, golmok, C_BG, 2), "z-bg"),
-                   _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 6, "현행 열선")), "z-heat"),
-                   _path_layer(_paths(G, geom, new, C_SEL, 8, "추가 설치"), "z-new"),
-                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "z"),
-                   pdk.Layer("ScatterplotLayer", [ring_rows[it["k"]]], id="z-ring", get_position="p", get_radius="r",
-                             radius_units='"meters"', filled=False, stroked=True, get_line_color="col",
-                             line_width_min_pixels=2.5)]
-            st.pydeck_chart(_deck(G, OUT4, lyz, 460, zz, center=(la_, lo_)), use_container_width=True, height=460,
-                            key=f"zoom_{it['k']}")
-        with zc[1]:
-            for x in info:
-                on = x["k"] == st.session_state["demo_cl"]
-                cc = "#{:02X}{:02X}{:02X}".format(*CL_COL[x["k"] % len(CL_COL)])
-                with st.container(key=f"clcard_{x['k']}", border=True):
-                    st.markdown(
-                        f"<div class='rp-fig' style='margin:0'><b style='color:{cc}'>{'▸ ' if on else ''}권역 {x['k'] + 1}</b>"
-                        f" · {x['dong']}<br/>신규 {len(x['c'])}구간 {x['new_m']:,.0f} m · 권역 안 현행 열선 "
-                        f"{x['old_m']:,.0f} m<br/>기대 미끄러짐 +{x['ef']:,.1f}건 · 경계 {x['b0']} → {x['b1']}</div>",
-                        unsafe_allow_html=True)
-                    if st.button("보기", key=f"clbtn_{x['k']}"):
-                        st.session_state["demo_cl"] = x["k"]
-                        st.rerun()
-        _fig(7, f"권역 {it['k'] + 1} 확대 (반경 약 {it['rad']:,.0f} m) · 카드를 누르면 지도가 그 권역으로 이동",
-             info="경계 a → b: 권역 안에 하류가 있는 경계쌍 수, 추가 설치 전 → 후")
     if new:
         nd = pd.DataFrame([{
             "행정동": G.nodes[n].get("dong"), "구간": str(G.nodes[n].get("link_id") or n),
@@ -1614,7 +1582,7 @@ if omode == MODES[0]:
         with st.expander(f"설치 구간 안내 — {len(nd)}곳 (기대 미끄러짐 순)"):
             st.dataframe(nd, hide_index=True, use_container_width=True,
                          column_config={"로드뷰": st.column_config.LinkColumn("로드뷰", display_text="열기")})
-    _scenario_section(6, 8)
+    _scenario_section(6, 7)
     _footer()
     st.stop()
 
@@ -1624,19 +1592,26 @@ curB = min(budgets, key=lambda b: abs(b - cur["spent_won"]))
 s2B = min(budgets, key=lambda b: abs(b - 1.3 * cur["spent_won"]))
 summ = R.grid_summary(gdf, "감소%_하류통행").set_index("_B")
 SCEN = {"S1 · 재배치 (예산 동결, δ = 4)": (curB, 4.0),
-        "S2 · 효율 최대 (예산 +30%, δ = 5)": (s2B, 5.0),
-        "직접 조정": None}
-sc = st.radio("시나리오", list(SCEN), horizontal=True, key="demo_sc")
-if SCEN[sc] is None:
-    c = st.columns([2, 1.3])
-    B = c[0].select_slider("예산", options=budgets, value=curB, key="demo_B",
-                           format_func=lambda b: f"{b/1e8:,.2f}억" + (" (현행)" if b == curB else ""))
-    knee = summ.at[B, "하한δ"]
-    dopts = [d for d in sorted(gdf.loc[gdf["_B"] == B, "δ"]) if d > 0]
-    dv = c[1].select_slider("전이위험 가중치 δ", options=dopts, value=knee if knee in dopts else dopts[0],
-                            key="demo_d", format_func=lambda v: f"{v:g}" + (" (전환점)" if v == knee else ""))
-else:
-    B, dv = SCEN[sc]
+        "S2 · 효율 최대 (예산 +30%, δ = 5)": (s2B, 5.0)}
+for nm_, sb_, kd_, Bv_, dv_ in st.session_state.get("demo_scen", []):
+    if kd_ == "재배치":
+        SCEN[f"{nm_} · {sb_}"] = (Bv_, dv_)
+pick = st.session_state.pop("demo_sc_pick", None)
+if pick:
+    st.session_state["demo_sc"] = next((k for k in SCEN if k.startswith(pick + " · ")), list(SCEN)[0])
+if st.session_state.get("demo_sc") not in SCEN:
+    st.session_state["demo_sc"] = list(SCEN)[0]
+tc = st.columns([5, 1.1, 0.9], vertical_alignment="center")
+sc = tc[0].radio("시나리오", list(SCEN), horizontal=True, key="demo_sc", label_visibility="collapsed")
+if tc[1].button("＋ 시나리오 추가", use_container_width=True, key="scen_add_top"):
+    _new_scenario()
+if st.session_state.get("demo_scen") and tc[2].button("추가 지우기", type="tertiary", key="scen_clr_top"):
+    st.session_state["demo_scen"] = []
+    st.session_state["demo_sc"] = list(SCEN)[0]
+    st.rerun()
+B, dv = SCEN[sc]
+if dv == 0:                                             # δ=0 이면 제안 = 위험×통행량
+    dv = 0.0
 line = gdf[gdf["_B"] == B].sort_values("δ")
 r0 = line[line["δ"] == 0].iloc[0]
 r1 = line[line["δ"] == dv].iloc[0]
@@ -1673,7 +1648,7 @@ crit = [("경사 기준", gs["경사 기준"], "경사가 급한 순"),
 pts_ = []
 for lab, S, how in crit:
     for n in ctx.cand:
-        st_ = "선정" if n in S else ("상위 30곳 놓침" if n in top else "미선정")
+        st_ = ("상위 30곳 · 담음" if n in top else "선정") if n in S else ("상위 30곳 · 놓침" if n in top else "미선정")
         pts_.append({"기준": lab, "경사": ctx.slope[n], "유동인구": ctx.flow[n] + 1, "상태": st_,
                      "기대": ef[n], "동": G.nodes[n].get("dong")})
 pdf = pd.DataFrame(pts_)
@@ -1681,6 +1656,7 @@ panels = []
 for lab, S, how in crit:
     d_ = pdf[pdf["기준"] == lab]
     hit = TOPK - len(top - S)
+    S_n = len(S)
     base_ = alt.Chart(d_).encode(
         x=alt.X("경사:Q", title="경사도 (%)", scale=alt.Scale(domain=[0, 40], clamp=True)),
         y=alt.Y("유동인구:Q", title="평균 유동인구", scale=alt.Scale(type="log")),
@@ -1688,50 +1664,64 @@ for lab, S, how in crit:
                  alt.Tooltip("유동인구:Q", title="평균 유동인구", format=".1f"),
                  alt.Tooltip("기대:Q", title="기대 미끄러짐", format=".1f"), "상태"])
     layer = (base_.transform_filter(alt.datum.상태 == "미선정").mark_circle(size=14, color="#D5DAE1", opacity=0.7)
-             + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=34, color="#E0674A", opacity=0.9)
-             + base_.transform_filter(alt.datum.상태 == "상위 30곳 놓침").mark_point(
-                 size=90, shape="circle", filled=False, color="#2E3A59", strokeWidth=2))
+             + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=30, color=COL_SEL, opacity=0.75)
+             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 담음").mark_point(
+                 size=95, shape="circle", filled=True, fill=COL_SEL, stroke=COL_BND, strokeWidth=2, opacity=1)
+             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 놓침").mark_point(
+                 size=95, shape="circle", filled=False, color=COL_BND, strokeWidth=2))
     panels.append(layer.properties(width=228, height=240,
-                                   title=alt.TitleParams(f"{lab} — 상위 {TOPK}곳 중 {hit}곳 담음", subtitle=how,
+                                   title=alt.TitleParams(f"{lab} — 상위 {TOPK}곳 중 {hit}곳 담음, {TOPK - hit}곳 놓침",
+                                                         subtitle=f"{how} · 선정 {S_n}구간",
                                                          fontSize=13, subtitleColor="#8A93A3", anchor="start")))
+st.markdown(f"<div class='rp-fig' style='margin:0 0 0.3rem 0'>"
+            f"<span style='color:{COL_MUTED}'>●</span> 후보 골목길 &nbsp; <span style='color:{COL_SEL}'>●</span> 선정 &nbsp; "
+            f"<span style='color:{COL_SEL};-webkit-text-stroke:1.5px {COL_BND}'>●</span> 기대 미끄러짐 상위 {TOPK}곳 · 담음 &nbsp; "
+            f"<span style='color:{COL_BND}'>○</span> 상위 {TOPK}곳 · 놓침</div>", unsafe_allow_html=True)
 st.altair_chart(alt.hconcat(*panels, spacing=18).resolve_scale(y="shared"), use_container_width=True)
-_fig(7, f"예산 {B/1e8:,.2f}억 · 점 하나 = 후보 골목길 · 주황: 선정 · 남색 고리: 기대 미끄러짐(미끄러질 확률 × 유동인구) "
-        f"상위 {TOPK}곳 중 놓친 곳 · 경사 기준은 통행 적은 급경사로, 통행량 기준은 완경사로 쏠린다")
+_fig(7, f"예산 {B/1e8:,.2f}억 · 경사 기준은 통행 적은 급경사로, 통행량 기준은 완경사로 쏠려 "
+        f"기대 미끄러짐 상위 {TOPK}곳(남색 테두리)을 놓친다",
+     info=f"점 하나 = 후보 골목길(위험군·열선 미설치)\n상위 {TOPK}곳: 기대 미끄러짐(낙상 확률 × 평균 유동인구)이 가장 큰 {TOPK}구간\n"
+          "담음 = 그 기준의 선정에 포함, 놓침 = 포함되지 않음 · 세로축은 로그 눈금")
 
 # ── 6-2. 예산별 효과 — 같은 그래프에서 기준별로 ────────────────────────
 st.markdown("##### 예산별 효과")
 picks = tuple(float(summ.at[b, "하한δ"]) for b in budgets)
 cv = _budget_curve(tuple(float(b) for b in budgets), picks)
 cdom = ["경사 기준", "통행량 기준", "위험×통행량 (δ=0)", "제안 (δ 하한)"]
-crng = [COL_SLOPE, COL_FLOW, COL_EF, COL_SEL]
-cdash = {"경사 기준": [5, 3], "통행량 기준": [5, 3], "위험×통행량 (δ=0)": [1, 0], "제안 (δ 하한)": [1, 0]}
+crng = [PLAN_COLORS["경사 기준"], PLAN_COLORS["통행량 기준"], PLAN_COLORS["위험×통행량"], PLAN_COLORS["제안"]]
+cdash = {"경사 기준": [6, 3], "통행량 기준": [2, 3], "위험×통행량 (δ=0)": [1, 0], "제안 (δ 하한)": [1, 0]}
 pts = pd.DataFrame([
     {"예산": cur["spent_won"] / 1e8, "경사위험 방지": cur["benefit"], "위험경계": cur["boundary"], "점": "현행"},
     *[{"예산": bb / 1e8, "경사위험 방지": float(gdf[(gdf["_B"] == bb) & (gdf["δ"] == dd)].iloc[0]["경사위험방지"]),
        "위험경계": int(gdf[(gdf["_B"] == bb) & (gdf["δ"] == dd)].iloc[0]["위험경계"]), "점": nm}
       for nm, bb, dd in (("S1", curB, 4.0), ("S2", s2B, 5.0))],
 ])
-cb = st.columns(2)
-for col, f in zip(cb, ["경사위험 방지", "위험경계"]):
-    cvd = cv.assign(굵기=cv["기준"].map(lambda k: 3.2 if k.startswith("제안") else 1.8))
-    base_c = alt.Chart(cvd).mark_line(point=alt.OverlayMarkDef(size=12, filled=True)).encode(
-        strokeDash=alt.StrokeDash("기준:N", scale=alt.Scale(domain=cdom, range=[cdash[k] for k in cdom]), legend=None),
-        strokeWidth=alt.StrokeWidth("굵기:Q", scale=None, legend=None),
-        x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(zero=False)),
-        y=alt.Y(f"{f}:Q", title=f + (" (건)" if f == "경사위험 방지" else " (곳)")),
-        color=alt.Color("기준:N", scale=alt.Scale(domain=cdom, range=crng), sort=cdom,
-                        legend=alt.Legend(orient="top", title=None, columns=4, labelLimit=0, symbolType="stroke", symbolStrokeWidth=3)),
-        tooltip=["기준", alt.Tooltip("예산:Q", title="예산 (억)", format=".2f"), alt.Tooltip(f"{f}:Q", format=",.1f")])
-    rule = alt.Chart(pd.DataFrame({"예산": [cur["spent_won"] / 1e8]})).mark_rule(
-        strokeDash=[4, 3], color=COL_HEAT).encode(x="예산:Q")
-    pp = alt.Chart(pts).mark_point(filled=False, size=70, strokeWidth=2, color=INK).encode(x="예산:Q", y=f"{f}:Q",
-                                                                          tooltip=[alt.Tooltip("점:N", title="시나리오"), f"{f}:Q"])
-    pt = alt.Chart(pts).mark_text(dy=-12, fontSize=11, fontWeight="bold", color=INK).encode(
-        x="예산:Q", y=f"{f}:Q", text="점:N")
-    col.altair_chart((base_c + rule + pp + pt).properties(height=330), use_container_width=True)
-_fig(8, "예산별 경사위험 방지(좌측, 클수록 좋음)와 위험경계(우측, 작을수록 좋음) · 파란 점선: 현행 투입액 · "
-        "점선: 한 가지 기준만 쓴 선정(경사·통행량) · 실선: 위험×통행량 기준, 굵은 주황 = 제안 · "
-        "빈 원: 현행 · S1(현행 예산 δ=4) · S2(예산 +30% δ=5)")
+cvd = cv.assign(굵기=cv["기준"].map(lambda k: 3.4 if k.startswith("제안") else 2.0))
+tip_ = ["기준", alt.Tooltip("예산:Q", title="예산 (억)", format=".2f"),
+        alt.Tooltip("경사위험 방지:Q", title="경사위험 방지 (건)", format=",.1f"),
+        alt.Tooltip("위험경계:Q", title="위험경계 (곳)")]
+enc_ = dict(x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(zero=False)),
+            y=alt.Y("경사위험 방지:Q", title="경사위험 방지 (건)"))
+base_c = alt.Chart(cvd).mark_line().encode(
+    strokeDash=alt.StrokeDash("기준:N", scale=alt.Scale(domain=cdom, range=[cdash[k] for k in cdom]), legend=None),
+    strokeWidth=alt.StrokeWidth("굵기:Q", scale=None, legend=None),
+    color=alt.Color("기준:N", scale=alt.Scale(domain=cdom, range=crng), sort=cdom,
+                    legend=alt.Legend(orient="top", title=None, columns=4, labelLimit=0, symbolType="stroke",
+                                      symbolStrokeWidth=3)), **enc_)
+hover_ = alt.Chart(cvd).mark_point(size=60, filled=True, opacity=0.001).encode(tooltip=tip_, **enc_)   # 점 위에 올리면 경계 수
+dots_ = alt.Chart(cvd).mark_circle(size=16).encode(color=alt.Color("기준:N", scale=alt.Scale(domain=cdom, range=crng),
+                                                                 legend=None), tooltip=tip_, **enc_)
+rule = alt.Chart(pd.DataFrame({"예산": [cur["spent_won"] / 1e8]})).mark_rule(
+    strokeDash=[4, 3], color="#8A93A3").encode(x="예산:Q")
+pp = alt.Chart(pts).mark_point(filled=False, size=80, strokeWidth=2, color=INK).encode(
+    tooltip=[alt.Tooltip("점:N", title="시나리오"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
+             alt.Tooltip("위험경계:Q", title="위험경계 (곳)")], **{k: v for k, v in enc_.items()})
+pt = alt.Chart(pts).mark_text(dy=-13, fontSize=12, fontWeight="bold", color=INK).encode(
+    x="예산:Q", y="경사위험 방지:Q", text="점:N")
+st.altair_chart((base_c + dots_ + hover_ + rule + pp + pt).properties(height=360), use_container_width=True)
+_fig(8, "예산별 경사위험 방지 · 굵은 빨강 = 제안 · 점 위에 마우스를 올리면 위험경계 수",
+     info="점선: 한 가지 기준만 쓴 선정(긴 점선 경사, 짧은 점선 통행량) · 실선: 위험×통행량(δ=0)\n"
+          "제안: 예산마다 δ 하한(파레토 전환점)\n회색 세로 점선: 현행 투입액 · 빈 원: 현행 · S1(현행 예산 δ=4) · S2(예산 +30% δ=5)")
 
 rows = [_row("현행 실제", cur), *_greedy_rows(float(B)),
         _grid_row("위험×통행량", r0, ctx), _grid_row(f"제안 δ = {dv:g}", r1, ctx)]
@@ -1751,11 +1741,12 @@ order = list(tb["선정 기준"])
 colr = alt.Color("색:N", scale=alt.Scale(domain=list(PLAN_COLORS), range=list(PLAN_COLORS.values())), legend=None)
 b = st.columns(2)
 for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]):
-    base = alt.Chart(tb).encode(y=alt.Y("선정 기준:N", sort=order, title=None),
+    base = alt.Chart(tb).encode(y=alt.Y("선정 기준:N", sort=order, title=None,
+                                        scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
                                 x=alt.X(f"{f}:Q", title=f + (" (건)" if f == "경사위험 방지" else " (곳)")),
                                 color=colr)
-    col.altair_chart((base.mark_bar(cornerRadiusEnd=4, height=20)
-                      + base.mark_text(align="left", dx=5, color=INK, fontSize=11)
+    col.altair_chart((base.mark_bar(cornerRadiusEnd=4)
+                      + base.mark_text(align="left", dx=5, fontSize=11).encode(color=alt.value(INK))
                       .encode(text=alt.Text(f"{f}:Q", format=fmt)))
                      .properties(height=190), use_container_width=True)
 _fig(9, "선정 기준별 경사위험 방지(좌측)와 위험경계(우측)")
