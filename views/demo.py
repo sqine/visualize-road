@@ -41,7 +41,7 @@ C_DONG = [80, 90, 110, 170]
 #: 경계쌍 현장 사진 — 하류 구간 link_id 이름으로 넣으면 시연 화면에 함께 표시된다 (예: 33021.jpg)
 PHOTO_DIR = APP_ROOT / "docs" / "demo_photos"
 #: 로드뷰가 가장 가까운 다른 도로를 보여 주는 지점 — 사진 아래에 알린다
-PHOTO_NOTE = {"26724": "가장 가까운 로드뷰 지점이 인접 터널 구간이라 실제 골목과 다를 수 있습니다."}
+PHOTO_NOTE = {"26724": "최근접 로드뷰 지점이 인접 터널 구간으로, 실제 골목과 상이할 수 있음."}
 _BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 #: 설치 단가 상한 — 용산구 2026년 도로 열선 8곳 1.3 km 16억 원(서울신문 2026.2.27)
 UNIT_HIGH_WON = 16e8 / 1300
@@ -527,7 +527,7 @@ def _boundary_popup(o: dict):
         if o["lid"] in PHOTO_NOTE:
             st.caption(PHOTO_NOTE[o["lid"]])
     else:
-        st.info("이 지점은 현장 사진이 없습니다. 아래 버튼으로 로드뷰를 열어 볼 수 있습니다.")
+        st.info("현장 사진 미보유 지점. 하단 버튼으로 로드뷰 확인 가능.")
     facts = o.get("facts") or []
     if facts:
         c = st.columns(len(facts))
@@ -581,7 +581,7 @@ def _footer():
     st.markdown(
         "<div class='rp-src'>자료: 서울특별시 자치구별 도로열선 설치 현황(서울 열린데이터광장) · 서울특별시 10 m 도로구간 추정 "
         "유동인구(B030, 2016.12, 평일 06~11시) · 국토지리정보원 수치지형도 1:1,000 · Dadkhah et al.(2026) WinterLab 빙판 보행 "
-        "58세션 · 행정동 경계(2023.7). 결과는 골목길 후보군 안에서의 전략 비교로 해석합니다.</div>", unsafe_allow_html=True)
+        "58세션 · 행정동 경계(2023.7). 결과는 골목길 후보군 내 전략 비교로 해석함.</div>", unsafe_allow_html=True)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -591,9 +591,9 @@ POI_FILE = APP_ROOT / "data" / "demo_poi.csv"     # OpenStreetMap 편의시설 (
 POI_RADIUS_M = 150
 POI_ORDER = ["지하철역", "학교", "시장·마트", "주민센터·도서관", "병원·의원", "어린이·복지"]
 PROB_TYPES = {
-    "C": "편의시설 주변 · 통행 많은데 열선 없음",
-    "A": "열선은 있는데 통행이 적은 곳",
-    "B": "경계쌍 · 하류로 위험이 넘어가는 곳",
+    "C": "편의시설 인접 고통행 미설치 구간",
+    "A": "저통행 설치 구간",
+    "B": "하류 위험전이 경계쌍",
 }
 PROB_COLOR = {"A": [31, 111, 235], "B": list(C_BND), "C": [224, 103, 74]}
 
@@ -959,7 +959,7 @@ if phase == PHASES[0]:
         L0 = _base()[0]
         gm_gu = L0[(L0.gu == gu) & (L0.road_type == "골목길")]
         gu_ok = len(gm_gu) > 0 and gm_gu.slope_pct.notna().mean() >= R.LEVEL_MIN_COVERAGE
-        c[1].markdown(_status(gu_ok, "이 자치구는 경사·표고 결합이 부족합니다."), unsafe_allow_html=True)
+        c[1].markdown(_status(gu_ok, "경사·표고 결합 부족"), unsafe_allow_html=True)
         # 행정동
         dl = sorted(d for d in cat.loc[cat.gu == gu, "dong"].unique() if d != "(동 미상)")
         c = st.columns([2.2, 1.2], vertical_alignment="center")
@@ -995,7 +995,7 @@ if phase == PHASES[0]:
                            unsafe_allow_html=True)
             if have[key]:
                 rc[1].markdown("<span class='ds-badge ok'>있음</span>", unsafe_allow_html=True)
-            elif rc[1].button("필요", key=f"need_{key}", type="tertiary", help="눌러서 필요한 자료 보기"):
+            elif rc[1].button("필요", key=f"need_{key}", type="tertiary", help="필요 자료 안내"):
                 _need_dialog(key)
             rc[2].markdown(f"<a class='ds-link' href='{url}' target='_blank' title='{desc}'>{site} ↗</a>",
                            unsafe_allow_html=True)
@@ -1003,15 +1003,15 @@ if phase == PHASES[0]:
         st.markdown("**분석 조건**")
         cc = st.columns([1, 1, 1], vertical_alignment="bottom")
         road_t = cc[0].selectbox("도로 유형", ["골목길 (보행)", "대형도로 (차량)", "전체 도로"], key="demo_road",
-                                 help="발표 모형은 보행자가 다니는 골목길만 후보로 둡니다. 차량 편익은 차량 통행 자료가 있어야 합니다.")
+                                 help="발표 모형의 후보는 보행 골목길로 한정함. 차량 편익 산정에는 차량 통행 자료가 필요함.")
         time_t = cc[1].selectbox("유동인구 시간대", ["평일 06~11시", "평일 11~17시", "평일 17~22시", "평일 전일"],
-                                 key="demo_ftime", help="출근·등교 시간대. 결빙이 녹기 전 보행이 몰리는 때입니다.")
+                                 key="demo_ftime", help="출근·등교 시간대로, 결빙 해소 이전 보행이 집중되는 시간대임.")
         age_t = cc[2].selectbox("연령대", ["전체", "20대 이하", "30~50대", "60대 이상"], key="demo_fage")
         cond_msgs = []
         if not road_t.startswith("골목길"):
-            cond_msgs.append("차량 통행 자료(교통량·도로 등급)가 필요합니다")
+            cond_msgs.append("차량 통행 자료(교통량·도로 등급) 필요")
         if not time_t.startswith("평일 06~11") or age_t != "전체":
-            cond_msgs.append("현재 유동인구 자료는 평일 06~11시 · 연령 전체 집계본입니다. 다른 조건은 B030 원자료가 필요합니다")
+            cond_msgs.append("보유 유동인구 자료는 평일 06~11시·연령 전체 집계본이며, 그 외 조건은 B030 원자료가 필요함")
         st.markdown(_status(not cond_msgs, " / ".join(cond_msgs)), unsafe_allow_html=True)
         if cond_msgs and "flow" not in missing:
             missing = missing + ["flow"]
@@ -1024,7 +1024,7 @@ if phase == PHASES[0]:
                 _add_data_dialog(missing)
             if av["level"] >= 1:
                 b[1].button("현행 진단만 보기", on_click=_go, args=(PHASES[1],), use_container_width=True,
-                            help="경사·열선 자료로 하는 진단은 볼 수 있습니다. 최적 배치에는 유동인구가 필요합니다.")
+                            help="경사·열선 자료 기반 진단은 가능하며, 최적 배치에는 유동인구 자료가 필요함.")
 
     with right:
         out = _outline(*sel)
@@ -1071,7 +1071,7 @@ if phase == PHASES[1]:
     st.markdown(f"<div class='rp-src-line'>서울 {_rgu} {REGION_BADGES}<span class='sep'>|</span>"
                 + " · ".join(srcs) + "</div>", unsafe_allow_html=True)
     # ── 1. 현행 열선 실태 (선택 지역 기준) ───────────────────────────────
-    st.header("1. 현행 열선 실태", help="열선: 서울 열린데이터광장 자치구별 도로열선 설치현황(2026.5), VWorld 지오코딩 후 도로링크 매칭  \n경계쌍: 맞닿은 골목길 중 고도차 2 m 이상·상류에만 열선  \n위험군: 경사도 5.56% 이상")
+    st.header("1. 현행 열선 실태", help="열선: 서울 열린데이터광장 자치구별 도로열선 설치현황(2026.5), VWorld 지오코딩 후 도로링크 매칭  \n경계쌍: 인접 골목길 중 고도차 2 m 이상·상류에만 열선 설치  \n위험군: 경사도 5.56% 이상")
     sv = _seoul_overview()
     hs_ = set(cur_links_r)
     gol_ = {n for n in Gr.nodes() if Gr.nodes[n].get("road_type") == "골목길"}
@@ -1133,7 +1133,7 @@ if phase == PHASES[1]:
         st.pydeck_chart(_deck(Gr, out_r, layers, 480), use_container_width=True, height=480)
     _fig(2, f"{rlabel} · 골목길: 낙상 확률, 어두울수록 높음 · 파란 점선: 현행 열선 · "
             "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향",
-         info="낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 50 m 안 링크에 매칭\n"
+         info="낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 반경 50 m 이내 링크에 매칭\n"
               "사진: 카카오맵 로드뷰 캡처")
 
     sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
@@ -1144,8 +1144,8 @@ if phase == PHASES[1]:
             _boundary_popup(o)
     else:
         st.session_state.pop("_shown_bnd", None)
-        st.caption("남색 원에 마우스를 올리면 현장 사진이 보이고, 누르면 사진과 수치가 창으로 열립니다."
-                   if rpreset else "남색 원을 누르면 수치와 로드뷰 바로가기가 창으로 열립니다.")
+        st.caption("남색 원: 마우스 오버 시 현장 사진, 클릭 시 사진·수치 상세 표시."
+                   if rpreset else "남색 원: 클릭 시 수치·로드뷰 바로가기 표시.")
 
     k = st.columns(4)
     _metric(k[0], "하류 방치 비율", f"{fv(100*rate_, U_PCT)}",
@@ -1191,11 +1191,11 @@ if phase == PHASES[1]:
         hc[1].altair_chart(_dist(dr, orr, [round(x, 1) for x in np.arange(0, 1.01, 0.1)], "낙상 확률", ".2f"),
                            use_container_width=True)
         _fig(3, f"{rlabel} · 경계 하류 {len(down_)}곳과 일반 골목길 {len(gol_ - down_):,}곳의 분포 (막대 = 각 집단 안 비율, 점선 = 평균)",
-             info="경계쌍: 서로 맞닿은 골목길 중 중점 고도차 2 m 이상이고 상류에만 열선이 있는 쌍\n"
-                  "하류 방치 비율: 상류에 열선이 있는 쌍 중 하류가 비어 있는 비율\n"
+             info="경계쌍: 인접 골목길 중 중점 고도차 2 m 이상이며 상류에만 열선이 설치된 쌍\n"
+                  "하류 방치 비율: 상류 열선 설치 쌍 중 하류 미설치 쌍의 비율\n"
                   "위험군: 경사도 5.56% 이상\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5), 도로링크 매칭")
     else:
-        st.caption("이 지역에는 경계쌍이 없어 비교를 생략합니다.")
+        st.caption("경계쌍 부재로 비교 생략.")
 
     # ── 2. 골목길 경사 현황 ─────────────────────────────────────────
     st.header("2. 골목길 경사 현황", help="경사도: 1:1,000 수치지형도(국토지리정보원·서울특별시) 등고선·표고점 → 도로링크 양 끝 표고 차 ÷ 거리  \n낙상 확률: Dadkhah 외(2026) WinterLab 빙판 경사 보행 실험 MAA 경험분포  \n위험군: 경사도 5.56% 이상(낙상 확률 0.414 이상)")
@@ -1260,7 +1260,7 @@ if phase == PHASES[1]:
               "P(MAA < 경사도)\n위험군: 경사도 5.56% 이상(확률 0.414 이상)\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5)")
 
     # ── 3. 문제 구간 — 현장에서 보기 ────────────────────────────────────
-    st.header("3. 문제 구간 — 현장에서 보기", help="편의시설: OpenStreetMap(약국 제외) · 유동인구: 서울시 B030(평일 06~11시, 연령 전체) · 사진: 카카오맵 로드뷰")
+    st.header("3. 문제 구간 현장 확인", help="편의시설: OpenStreetMap(약국 제외) · 유동인구: 서울시 B030(평일 06~11시, 연령 전체) · 사진: 카카오맵 로드뷰")
     try:
         ptype = st.segmented_control("유형", list(PROB_TYPES.values()), default=PROB_TYPES["C"],
                                      required=True, key="demo_ptype", label_visibility="collapsed")
@@ -1270,8 +1270,8 @@ if phase == PHASES[1]:
     pkey = next(k for k, v in PROB_TYPES.items() if v == ptype)
     items = _problem_items(rt, pkey)
     if not items:
-        st.info("이 지역에서는 해당 유형의 구간을 찾지 못했습니다."
-                + (" 편의시설 위치 자료는 발표 대상지 주변만 있습니다." if pkey == "C" and not rpreset else ""))
+        st.info("해당 유형 구간 없음."
+                + (" 편의시설 위치 자료는 발표 대상지 주변에 한함." if pkey == "C" and not rpreset else ""))
     else:
         rows_p = []
         for k_, it in enumerate(items, 1):
@@ -1329,10 +1329,10 @@ if phase == PHASES[1]:
                 _boundary_popup(o2)
         else:
             st.session_state.pop("_shown_prob", None)
-        _fig(5, "번호 원: 유형별 대표 구간(누르면 크게) · 파란 점선: 현행 열선" + (" · 회색 점: 편의시설" if pkey == "C" else ""),
+        _fig(5, "번호 원: 유형별 대표 구간(클릭 시 상세) · 파란 점선: 현행 열선" + (" · 회색 점: 편의시설" if pkey == "C" else ""),
              info="편의시설: OpenStreetMap(© OpenStreetMap contributors), 약국 제외\n"
-                  "편의시설 주변: 반경 150 m 안의 위험군·열선 미설치 골목 중 기대 미끄러짐이 가장 큰 곳\n"
-                  "통행 적은 열선: 현행 열선 구간 중 기대 미끄러짐(확률 × 유동인구)이 가장 작은 곳\n"
+                  "편의시설 인접 고통행 미설치: 반경 150 m 이내 위험군·열선 미설치 골목 중 기대 미끄러짐 최대 구간\n"
+                  "저통행 설치: 현행 열선 구간 중 기대 미끄러짐(낙상 확률 × 평균 유동인구) 최소 구간\n"
                   "유동인구: 서울시 B030 10 m 도로구간 추정, 평일 06~11시·연령 전체\n사진: 카카오맵 로드뷰 캡처")
 
     # ── 4. 전면 설치 시 규모 ────────────────────────────────────────
@@ -1350,13 +1350,13 @@ if phase == PHASES[1]:
         with c4[1]:                                      # 우측 위: 단가·예산
             unit = st.number_input("설치 단가 (m당 만 원)", min_value=10, max_value=1000, step=5,
                                    value=int(round(R.M.COST_PER_M / 1e4)), key="demo_unit",
-                                   help=f"기본 {fv(R.M.COST_PER_M/1e4, U_MANWON)}(1.7 km 15억). 최근 사업은 m당 약 "
+                                   help=f"기본값 {fv(R.M.COST_PER_M/1e4, U_MANWON)}(1.7 km 15억). 최근 사업 단가 m당 약 "
                                         f"{fv(UNIT_HIGH_WON/1e4, U_MANWON)}(1.3 km 16억)")
             full = un_m * unit * 1e4 / 1e8
             top = max(1.0, float(np.ceil(full)))
             bud = st.slider("예산 (억 원)", min_value=0.0, max_value=top, value=top, step=max(0.5, round(top / 100, 1)),
                             key=f"demo_full_bud_{int(top)}")
-            st.caption(f"위험군 미설치 {fv(un_m/1000, U_KM)}를 모두 깔려면 {fv(full, U_EOK)}")
+            st.caption(f"위험군 미설치 {fv(un_m/1000, U_KM)}의 전면 설치 소요 예산 {fv(full, U_EOK)}")
         add_m = min(bud * 1e8 / (unit * 1e4), un_m)
         cov1 = (float(steep[steep.heat].length_m.sum()) + add_m) / st_m
         with c4[1]:                                      # 우측 아래: 수치
@@ -1410,8 +1410,8 @@ if phase == PHASES[1]:
 
 # ── ② 최적 배치 — 유동인구가 있는 발표 대상지만 ─────────────────────────
 if not rpreset:
-    st.warning(f"**{rlabel}** 지역은 유동인구 자료(B030)가 필요합니다. 최적 배치·전략별 비교·민감도 분석은 "
-               "유동인구가 결합된 발표 대상지(성북구 정릉2동·정릉3동·성북동·돈암2동)에서 볼 수 있습니다.")
+    st.warning(f"**{rlabel}** 지역은 유동인구 자료(B030) 미보유. 최적 배치·전략별 비교·민감도 분석은 "
+               "유동인구가 결합된 발표 대상지(성북구 정릉2동·정릉3동·성북동·돈암2동)에 한해 제공함.")
     def _to_preset():
         st.session_state["demo_region"] = REGION_DEFAULT
         st.session_state["demo_gu"] = R.PRESET_GU
@@ -1420,7 +1420,7 @@ if not rpreset:
     st.stop()
 
 if gdf is None:
-    st.warning("미리 계산한 전수 탐색 결과(data/sensitivity_grid.parquet)가 없어 2~4절을 표시할 수 없습니다.")
+    st.warning("미리 계산한 전수 탐색 결과(data/sensitivity_grid.parquet)부재로 해당 절 표시 불가.")
     st.stop()
 
 # ── 2. 최적 배치 ─────────────────────────────────────────────────────
@@ -1505,7 +1505,7 @@ def _new_scenario():
     curB_ = min(budgets_, key=lambda b: abs(b - cur["spent_won"]))
     user_sc = st.session_state.setdefault("demo_scen", [])
     kind = st.radio("방식", ["재배치", "추가 설치"], horizontal=True,
-                    help="재배치: 예산 전체로 새로 배치 · 추가 설치: 현행 열선을 두고 예산만큼 더한다")
+                    help="재배치: 예산 전체로 신규 배치 · 추가 설치: 현행 열선 유지 후 예산만큼 추가")
     if kind == "재배치":
         Bn = st.select_slider("예산", options=budgets_, value=curB_,
                               format_func=lambda b: f"{fv(b/1e8, U_EOK)}" + (" (현행)" if b == curB_ else ""))
@@ -1529,7 +1529,7 @@ def _new_scenario():
 
 # ── 시나리오 비교 (발표 표 형식) ─────────────────────────────────────
 def _scenario_section(num: int, fnum: int = 11):
-    st.header(f"{num}. 시나리오 비교", help="재배치: 예산 전체로 새로 선정 · 추가 설치: 현행 열선을 두고 예산만큼 더함(예산은 현행 + 추가) · S1·S2: 발표 시나리오")
+    st.header(f"{num}. 시나리오 비교", help="재배치: 예산 전체로 신규 선정 · 추가 설치: 현행 열선 유지 후 예산만큼 추가(예산 = 현행 + 추가) · S1·S2: 발표 시나리오")
     budgets_ = sorted(gdf["_B"].unique())
     curB_ = min(budgets_, key=lambda b: abs(b - cur["spent_won"]))
     s2B_ = min(budgets_, key=lambda b: abs(b - 1.3 * cur["spent_won"]))
@@ -1577,8 +1577,8 @@ def _scenario_section(num: int, fnum: int = 11):
     SC_PAL = [COL_NOW, "#E8806B", COL_PRIMARY, "#2E3A59", "#5B6B8C", "#8A97B5", "#B5BFD3"]
     sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=SC_PAL[:len(names)]), legend=None)
     bgc = alt.Chart(cloud).mark_circle(size=22, opacity=0.35).encode(
-        x=alt.X("경사위험 방지:Q", title="경사위험 방지 (건) → 클수록 좋음"),
-        y=alt.Y("하류 전이위험:Q", title="하류 전이위험 ↓ 작을수록 좋음"),
+        x=alt.X("경사위험 방지:Q", title="경사위험 방지 → 클수록 우수"),
+        y=alt.Y("하류 전이위험:Q", title="하류 전이위험 ↓ 작을수록 우수"),
         color=alt.Color("예산:Q", scale=alt.Scale(scheme="greys", domain=[cloud["예산"].min() - 6, cloud["예산"].max()]),
                         legend=alt.Legend(title="예산 (억) · 전수 탐색", orient="top-left", gradientLength=120)),
         tooltip=[alt.Tooltip("예산:Q", title="예산 (억)", format=d3(U_EOK)), "δ:Q", alt.Tooltip("경사위험 방지:Q", format=",.0f"),
@@ -1607,20 +1607,20 @@ def _scenario_section(num: int, fnum: int = 11):
     lc_, rc_ = st.columns([2.1, 1.1], gap="medium")
     lc_.altair_chart(scat.properties(height=470), use_container_width=True)
     with lc_:
-        _fig(fnum, "오른쪽 아래일수록 좋음 — 같은 예산선 위에서 S1·S2가 현행보다 편익은 크고 전이위험은 작다",
+        _fig(fnum, "우하단일수록 우수 — 동일 예산선상에서 S1·S2는 현행 대비 편익이 크고 전이위험이 작음",
              info="가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
                   "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n"
-                  "S1·S2: 발표 시나리오 · 추가 설치 시나리오는 현행 열선을 두고 예산만큼 더한 결과(예산 = 현행 + 추가)")
+                  "S1·S2: 발표 시나리오 · 추가 설치 시나리오: 현행 열선 유지 후 예산만큼 추가한 결과(예산 = 현행 + 추가)")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
     rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
         "경사위험 방지: 선정 구간의 기대 미끄러짐(낙상 확률 × 평균 유동인구) 합\n"
-        "위험경계: 상류에만 열선이 있고 하류가 비어 있는 경계쌍 수\n"
+        "위험경계: 상류에만 열선이 설치되고 하류는 미설치인 경계쌍 수\n"
         "하류 전이위험: 남은 경계쌍마다 하류 유동인구 × 하류 낙상 확률의 합(발표 표 기준)") + "</div>",
         unsafe_allow_html=True)
     # 지표마다 얇은 한 줄 — 같은 축 위에 현행·S1·S2 점 (세 줄을 위아래로)
-    for lab, fmt, better in [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", ",.0f", "작을수록 좋음"),
-                             ("하류 전이위험", ",.0f", "작을수록 좋음")]:
+    for lab, fmt, better in [("경사위험 방지 (건)", ",.0f", "클수록 우수"), ("위험경계 (곳)", ",.0f", "작을수록 우수"),
+                             ("하류 전이위험", ",.0f", "작을수록 우수")]:
         d_ = long_s[long_s["지표"] == lab].copy().sort_values("값")
         d_["v"] = d_["값"].map(lambda v: f"{v:{fmt}}")
         hi = float(d_["값"].max()) * 1.12
@@ -1665,10 +1665,10 @@ except TypeError:
 
 cur_links4 = set(R.M.installed_links(G, golmok_only=True))
 if omode == MODES[0]:
-    st.header("5. 어디에 더 깔까 — 현행 열선 유지",
-              help="현행 열선은 그대로 두고 추가 예산만큼 새 구간을 고릅니다. "
-                   "편익 = 낙상 확률 × 평균 유동인구, 벌점 = δ × 남는 경계쌍의 하류 위험. "
-                   f"설치비는 m당 {fv(R.M.COST_PER_M/1e4, U_MANWON)}으로 환산합니다.")
+    st.header("5. 추가 설치 — 현행 열선 유지",
+              help="현행 열선을 유지한 채 추가 예산 범위에서 신규 구간을 선정함. "
+                   "편익 = 낙상 확률 × 평균 유동인구, 벌점 = δ × 잔존 경계쌍의 하류 위험. "
+                   f"설치비는 m당 {fv(R.M.COST_PER_M/1e4, U_MANWON)}으로 환산함.")
     heat4 = [n for n in G.nodes() if G.nodes[n].get("heating_installed_precise")]
     mapc, stat = st.columns([2.6, 1], gap="large")
     b_opts = [1e8, 2e8, 3e8, 5e8, 7.5e8, 10e8, 15e8, round(cur["spent_won"], -6), round(1.3 * cur["spent_won"], -6)]
@@ -1684,7 +1684,7 @@ if omode == MODES[0]:
                                  help=f"m당 {fv(R.M.COST_PER_M/1e4, U_MANWON)} 기준 길이로 환산")
         d_add = st.select_slider("전이위험 가중치 δ", options=d_opts, value=1.0,
                                  key="demo_dadd", format_func=lambda v: f"{v:g}",
-                                 help="0이면 기대 미끄러짐만 최대화합니다. 클수록 기존 열선 아래 하류를 이어서 깔아 경계쌍을 닫습니다.")
+                                 help="δ = 0: 기대 미끄러짐만 최대화. δ 증가 시 기존 열선 하류를 연속 설치하여 경계쌍을 해소함.")
         # 추천안 — 미리 계산해 둔 조합 중 경계가 줄면서 편익이 큰 두 가지 (누르면 슬라이더가 그 값으로)
         RECS = [("소규모", 5e8, 2.0), ("대규모", round(cur["spent_won"], -6), 4.0)]
 
@@ -1703,7 +1703,7 @@ if omode == MODES[0]:
     new = {lut[k] for k in map(str, ra["new"]) if k in lut}
     tot, base = ra["total"], ra["base"]
     if ra.get("approx"):
-        st.warning("최적화 솔버를 실행할 수 없어 근사 계산(효율 순 선택)으로 보여 줍니다.")
+        st.warning("최적화 솔버 실행 불가로 근사 계산(효율 순 선택) 결과를 표시함.")
     def _add_metrics():                                  # 지도 아래 한 줄
         mm = st.columns(4)
         _metric(mm[0], "추가 구간", f"{len(new)}곳", f"{fv(ra['add_len_m']/1000, U_KM)} · {fv(ra['add_won']/1e8, U_EOK)}")
@@ -1730,15 +1730,15 @@ if omode == MODES[0]:
         st.pydeck_chart(_deck(G, OUT4, ly, 600, 14.0), use_container_width=True, height=600)
     _fig(6, "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류 · "
             "큰 원: 추가 설치 권역",
-         info="권역: 추가 설치 구간의 위치를 길이 가중 k-평균으로 5개로 묶은 것, 기대 미끄러짐이 큰 순\n"
-              "경계 a > b: 권역 안에 하류가 있는 경계쌍 수, 설치 전 > 후 (굵은 원 = 줄어든 권역)\n"
-              "편익 = 낙상 확률 × 평균 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
+         info="권역: 추가 설치 구간을 위치 기준 길이 가중 k-평균으로 최대 5개 군집화, 기대 미끄러짐 내림차순\n"
+              "경계 a > b: 권역 내 하류 경계쌍 수(설치 전 > 설치 후), 굵은 원은 감소 권역\n"
+              "편익: 낙상 확률 × 평균 유동인구 · 벌점: δ × 잔존 경계쌍의 하류 위험")
     _add_metrics()
     st.markdown("<div class='rp-fig' style='margin:-0.4rem 0 0.6rem 0'>경사위험 방지 = Σ 낙상 확률 × 평균 유동인구 — "
-                "평일 06~11시 한 번에 미끄러질 것으로 기대되는 보행자 수에 비례하는 지표(상대 비교용) " + _tip(
-                    "낙상 확률(0~1)은 빙판 경사에서 한 번 지날 때 미끄러질 확률, 평균 유동인구는 B030 추정 보행량이라 "
-                    "곱은 '기대 미끄러짐 인원'에 해당하지만, 결빙 일수·실제 결빙 여부를 반영하지 않아 절대 건수가 아니라 "
-                    "배치끼리 비교하는 값입니다.") + "</div>", unsafe_allow_html=True)
+                "평일 06~11시 기대 미끄러짐 인원에 비례하는 상대 비교 지표 " + _tip(
+                    "낙상 확률(0~1): 빙판 경사 1회 통과 시 미끄러질 확률. 평균 유동인구: B030 추정 보행량.\n"
+                    "두 값의 곱은 기대 미끄러짐 인원에 해당하나, 결빙 일수 및 실제 결빙 여부를 반영하지 않으므로 "
+                    "절대 건수가 아닌 배치 간 비교 지표로 해석함.") + "</div>", unsafe_allow_html=True)
 
     if new:
         nd = pd.DataFrame([{
@@ -1757,7 +1757,7 @@ if omode == MODES[0]:
     _footer()
     st.stop()
 
-st.header("5. 최적 배치 — 재배치", help="현행 열선을 후보에서 빼고 예산 전체로 새로 고른 배치(같은 돈을 모형대로 썼다면). 결과는 예산 × δ 전수 탐색(data/sensitivity_grid.parquet)에서 꺼냄")
+st.header("5. 최적 배치 — 재배치", help="현행 열선을 후보에서 제외하고 예산 전체로 재선정한 배치(동일 예산의 모형 기반 집행 가정). 결과는 예산 × δ 전수 탐색(data/sensitivity_grid.parquet)에서 꺼냄")
 budgets = sorted(gdf["_B"].unique())
 curB = min(budgets, key=lambda b: abs(b - cur["spent_won"]))
 s2B = min(budgets, key=lambda b: abs(b - 1.3 * cur["spent_won"]))
@@ -1814,11 +1814,11 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
               *_region_layers(regs_r, lab_a if key == "a" else lab_b, f"r{key}", None if key == "a" else strong_b)]
         st.pydeck_chart(_deck(G, OUT4, ly, 460, 13.8), use_container_width=True, height=460)
 _fig(6, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류 · 큰 원: 제안 배치의 권역, 굵은 원 = δ = 0보다 경계가 줄어든 곳",
-     info="권역: 제안 배치의 선정 구간을 위치 기준(길이 가중 k-평균) 5개로 묶은 것, 두 지도에 같은 원\n"
-          "경계: 권역 안에 하류가 있는 위험경계 수, (-n) = δ = 0보다 줄어든 수 · 원은 권역 구간의 80%를 담는 크기")
+     info="권역: 제안 배치 선정 구간을 위치 기준 길이 가중 k-평균으로 군집화, 두 지도에 동일 적용\n"
+          "경계: 권역 내 하류 위험경계 수, (-n)은 δ = 0 대비 감소 수 · 원 반경은 권역 구간의 80% 포함 기준")
 
 # ── 3. 전략별 비교 ───────────────────────────────────────────────────
-st.header("6. 전략별 비교", help="경사 기준·통행량 기준: 값이 큰 순으로 예산까지 담는 선정  \n위험×통행량(δ=0): 기대 미끄러짐만 최대화한 MILP  \n제안: 하류 전이위험 벌점(δ)을 함께 둔 MILP")
+st.header("6. 전략별 비교", help="경사 기준·통행량 기준: 해당 값 내림차순으로 예산 한도까지 선정  \n위험×통행량(δ=0): 기대 미끄러짐만 최대화한 MILP  \n제안: 하류 전이위험 벌점(δ)을 포함한 MILP")
 # ── 6-1. 기준별 소외 사례 — 한 가지 기준만 쓰면 놓치는 곳 ─────────────────
 st.markdown("##### 기준별 소외 사례")
 ef = {n: ctx.risk[n] * ctx.flow[n] for n in ctx.cand}
@@ -1831,7 +1831,7 @@ crit = [("경사 기준", gs["경사 기준"], "경사가 급한 순"),
 pts_ = []
 for lab, S, how in crit:
     for n in ctx.cand:
-        st_ = ("상위 30곳 · 담음" if n in top else "선정") if n in S else ("상위 30곳 · 놓침" if n in top else "미선정")
+        st_ = ("상위 30곳 · 포함" if n in top else "선정") if n in S else ("상위 30곳 · 누락" if n in top else "미선정")
         pts_.append({"기준": lab, "경사": ctx.slope[n], "유동인구": ctx.flow[n] + 1, "상태": st_,
                      "기대": ef[n], "동": G.nodes[n].get("dong")})
 pdf = pd.DataFrame(pts_)
@@ -1848,23 +1848,23 @@ for lab, S, how in crit:
                  alt.Tooltip("기대:Q", title="기대 미끄러짐", format=".1f"), "상태"])
     layer = (base_.transform_filter(alt.datum.상태 == "미선정").mark_circle(size=14, color="#D5DAE1", opacity=0.7)
              + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=20, color=COL_SEL, opacity=0.75)
-             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 담음").mark_point(
+             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 포함").mark_point(
                  size=50, shape="circle", filled=True, fill=COL_SEL, stroke=COL_BND, strokeWidth=1.6, opacity=1)
-             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 놓침").mark_point(
+             + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 누락").mark_point(
                  size=50, shape="circle", filled=False, color=COL_BND, strokeWidth=1.6))
     panels.append(layer.properties(width=228, height=240,
-                                   title=alt.TitleParams(f"{lab} — 상위 {TOPK}곳 중 {hit}곳 담음, {TOPK - hit}곳 놓침",
+                                   title=alt.TitleParams(f"{lab} — 상위 {TOPK}곳 중 {hit}곳 포함, {TOPK - hit}곳 누락",
                                                          subtitle=f"{how} · 선정 {S_n}구간",
                                                          fontSize=13, subtitleColor="#8A93A3", anchor="start")))
 st.markdown(f"<div class='rp-fig' style='margin:0 0 0.3rem 0'>"
             f"<span style='color:{COL_MUTED}'>●</span> 후보 골목길 &nbsp; <span style='color:{COL_SEL}'>●</span> 선정 &nbsp; "
-            f"<span style='color:{COL_SEL};-webkit-text-stroke:1.5px {COL_BND}'>●</span> 기대 미끄러짐 상위 {TOPK}곳 · 담음 &nbsp; "
-            f"<span style='color:{COL_BND}'>○</span> 상위 {TOPK}곳 · 놓침</div>", unsafe_allow_html=True)
+            f"<span style='color:{COL_SEL};-webkit-text-stroke:1.5px {COL_BND}'>●</span> 기대 미끄러짐 상위 {TOPK}곳 · 포함 &nbsp; "
+            f"<span style='color:{COL_BND}'>○</span> 상위 {TOPK}곳 · 누락</div>", unsafe_allow_html=True)
 st.altair_chart(alt.hconcat(*panels, spacing=18).resolve_scale(y="shared"), use_container_width=True)
-_fig(7, f"예산 {fv(B/1e8, U_EOK)} · 경사 기준은 통행 적은 급경사로, 통행량 기준은 완경사로 쏠려 "
-        f"기대 미끄러짐 상위 {TOPK}곳(남색 테두리)을 놓친다",
+_fig(7, f"예산 {fv(B/1e8, U_EOK)} · 경사 기준은 저통행 급경사, 통행량 기준은 완경사에 편중되어 "
+        f"기대 미끄러짐 상위 {TOPK}곳(남색 테두리) 일부 누락",
      info=f"점 하나 = 후보 골목길(위험군·열선 미설치)\n상위 {TOPK}곳: 기대 미끄러짐(낙상 확률 × 평균 유동인구)이 가장 큰 {TOPK}구간\n"
-          "담음 = 그 기준의 선정에 포함, 놓침 = 포함되지 않음 · 세로축은 로그 눈금")
+          "포함: 해당 기준의 선정에 포함됨 · 누락: 포함되지 않음 · 세로축: 로그 눈금")
 
 # ── 6-2. 예산별 효과 — 같은 그래프에서 기준별로 ────────────────────────
 st.markdown("##### 예산별 효과")
@@ -1881,10 +1881,10 @@ pts = pd.DataFrame([
 ])
 cvd = cv.assign(굵기=cv["기준"].map(lambda k: 3.4 if k.startswith("제안") else 2.0))
 tip_ = ["기준", alt.Tooltip("예산:Q", title="예산 (억)", format=d3(U_EOK)),
-        alt.Tooltip("경사위험 방지:Q", title="경사위험 방지 (건)", format=",.1f"),
+        alt.Tooltip("경사위험 방지:Q", title="경사위험 방지", format=",.1f"),
         alt.Tooltip("위험경계:Q", title="위험경계 (곳)")]
 enc_ = dict(x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(zero=False)),
-            y=alt.Y("경사위험 방지:Q", title="경사위험 방지 (건)"))
+            y=alt.Y("경사위험 방지:Q", title="경사위험 방지"))
 base_c = alt.Chart(cvd).mark_line().encode(
     strokeDash=alt.StrokeDash("기준:N", scale=alt.Scale(domain=cdom, range=[cdash[k] for k in cdom]), legend=None),
     strokeWidth=alt.StrokeWidth("굵기:Q", scale=None, legend=None),
@@ -1902,8 +1902,8 @@ pp = alt.Chart(pts).mark_point(filled=False, size=80, strokeWidth=2, color=INK).
 pt = alt.Chart(pts).mark_text(dy=-13, fontSize=12, fontWeight="bold", color=INK).encode(
     x="예산:Q", y="경사위험 방지:Q", text="점:N")
 st.altair_chart((base_c + dots_ + hover_ + rule + pp + pt).properties(height=360), use_container_width=True)
-_fig(8, "예산별 경사위험 방지 · 굵은 빨강 = 제안 · 점 위에 마우스를 올리면 위험경계 수",
-     info="점선: 한 가지 기준만 쓴 선정(긴 점선 경사, 짧은 점선 통행량) · 실선: 위험×통행량(δ=0)\n"
+_fig(8, "예산별 경사위험 방지 · 굵은 빨강: 제안 · 점 마우스 오버 시 위험경계 수 표시",
+     info="점선: 단일 기준 선정(긴 점선 경사, 짧은 점선 통행량) · 실선: 위험×통행량(δ=0)\n"
           "제안: 예산마다 δ 하한(파레토 전환점)\n회색 세로 점선: 현행 투입액 · 빈 원: 현행 · S1(현행 예산 δ=4) · S2(예산 +30% δ=5)")
 
 rows = [_row("현행 실제", cur), *_greedy_rows(float(B)),
@@ -1926,7 +1926,7 @@ b = st.columns(2)
 for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]):
     base = alt.Chart(tb).encode(y=alt.Y("선정 기준:N", sort=order, title=None,
                                         scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
-                                x=alt.X(f"{f}:Q", title=f + (" (건)" if f == "경사위험 방지" else " (곳)")),
+                                x=alt.X(f"{f}:Q", title=f + ("" if f == "경사위험 방지" else " (곳)")),
                                 color=colr)
     col.altair_chart((base.mark_bar(cornerRadiusEnd=4)
                       + base.mark_text(align="left", dx=5, fontSize=11).encode(color=alt.value(INK))
@@ -1935,7 +1935,7 @@ for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]
 _fig(9, "선정 기준별 경사위험 방지(좌측)와 위험경계(우측)")
 
 # ── 4. 민감도 분석 ───────────────────────────────────────────────────
-st.header("7. 민감도 분석", help="δ 하한: 예산선별 파레토 전환점(Kneedle) · δ 상한: 편익 손실 5% 이내 최대 δ · 하류 전이위험은 하류 유동인구 기준(발표 표와 같음)")
+st.header("7. 민감도 분석", help="δ 하한: 예산선별 파레토 전환점(Kneedle) · δ 상한: 편익 손실 5% 이내 최대 δ · 하류 전이위험은 하류 유동인구 기준(발표 표와 동일)")
 lo, up = summ.at[B, "하한δ"], summ.at[B, "상한δ"]
 k4 = st.columns(4)
 _metric(k4[0], "δ 하한 (파레토 전환점)", f"{lo:g}", f"예산 {fv(B/1e8, U_EOK)}")
