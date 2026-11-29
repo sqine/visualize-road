@@ -1618,10 +1618,8 @@ def _scenario_section(num: int, fnum: int = 11):
     # 지표마다 얇은 한 줄 — 같은 축 위에 현행·S1·S2 점 (세 줄을 위아래로)
     for lab, fmt, better in [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", ",.0f", "작을수록 좋음"),
                              ("하류 전이위험", ",.0f", "작을수록 좋음")]:
-        d_ = long_s[long_s["지표"] == lab].copy()
-        d_["t"] = d_.apply(lambda r: f"{r['이름']} {r['값']:{fmt}}", axis=1)
-        d_ = d_.sort_values("값")
-        d_["dy"] = [(-14 if q % 2 == 0 else 16) for q in range(len(d_))]       # 값 순으로 위·아래 번갈아 — 가까운 점끼리 겹치지 않게
+        d_ = long_s[long_s["지표"] == lab].copy().sort_values("값")
+        d_["v"] = d_["값"].map(lambda v: f"{v:{fmt}}")
         hi = float(d_["값"].max()) * 1.12
         ax = alt.X("값:Q", title=None, scale=alt.Scale(domain=[0, hi], nice=False),
                    axis=alt.Axis(labels=False, ticks=False, domain=False, grid=False))
@@ -1629,12 +1627,26 @@ def _scenario_section(num: int, fnum: int = 11):
             x=alt.X("a:Q", scale=alt.Scale(domain=[0, hi], nice=False), axis=None), x2="b:Q")
         dots = alt.Chart(d_).mark_circle(size=170, opacity=1, stroke="white", strokeWidth=1.5).encode(
             x=ax, color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
-        up_ = alt.Chart(d_[d_["dy"] < 0]).mark_text(dy=-14, fontSize=11, fontWeight="bold", color=INK).encode(x=ax, text="t:N")
-        dn_ = alt.Chart(d_[d_["dy"] > 0]).mark_text(dy=16, fontSize=11, fontWeight="bold", color=INK).encode(x=ax, text="t:N")
+        # 이름은 위, 수치는 아래 — 이웃 점과 가까우면 서로 바깥쪽으로 비켜 정렬
+        vv, gap_min = list(d_["값"]), float(d_["값"].max()) * 0.18
+        al = []
+        for q, v in enumerate(vv):
+            near_prev = q > 0 and abs(v - vv[q - 1]) < gap_min
+            near_next = q < len(vv) - 1 and abs(vv[q + 1] - v) < gap_min
+            al.append("left" if near_prev else ("right" if near_next else "center"))
+        d_["al"] = al
+        txts = []
+        for a_, dx_ in (("center", 0), ("left", 2), ("right", -2)):
+            sub_ = d_[d_["al"] == a_]
+            if len(sub_):
+                txts.append(alt.Chart(sub_).mark_text(dy=-14, dx=dx_, align=a_, fontSize=11, fontWeight="bold",
+                                                      color=INK).encode(x=ax, text="이름:N"))
+                txts.append(alt.Chart(sub_).mark_text(dy=16, dx=dx_, align=a_, fontSize=11, color="#5B6576")
+                            .encode(x=ax, text="v:N"))
         rc_.markdown(f"<div style='font-size:0.82rem;font-weight:600;color:{INK};margin:0.6rem 0 0 0'>"
                      f"{lab.replace(' (건)', '').replace(' (곳)', '')} <span style='font-weight:400;color:#8A93A3'>· {better}</span></div>",
                      unsafe_allow_html=True)
-        rc_.altair_chart((line + dots + up_ + dn_).properties(height=78, padding={"top": 18, "bottom": 18, "left": 6, "right": 6}),
+        rc_.altair_chart(alt.layer(line, dots, *txts).properties(height=78, padding={"top": 18, "bottom": 18, "left": 6, "right": 6}),
                          use_container_width=True)
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
