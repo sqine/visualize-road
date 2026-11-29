@@ -121,6 +121,15 @@ CSS = """
   width:max-content; max-width:360px; white-space:pre-line; background:#2B3348; color:#fff; font-size:0.78rem;
   line-height:1.45; padding:0.5rem 0.65rem; border-radius:6px; z-index:50; transition:opacity .12s; font-weight:400;}
 .ip:hover .ip-box, .ip:focus .ip-box {visibility:visible; opacity:1;}
+.sk-wrap {margin:1.2rem 0 2rem 0;}
+.sk {background:linear-gradient(90deg,#EEF1F5 25%,#F7F8FA 37%,#EEF1F5 63%); background-size:400% 100%;
+     animation:sk 1.3s ease infinite; border-radius:8px;}
+.sk-h {height:26px; width:38%; margin-bottom:1.1rem;}
+.sk-row {display:flex; gap:1.2rem; margin-bottom:1.1rem;}
+.sk-m {height:76px; flex:1;}
+.sk-map {height:420px; width:100%;}
+.sk-note {color:#8A93A3; font-size:0.8rem; margin-top:0.6rem;}
+@keyframes sk {0% {background-position:100% 50%} 100% {background-position:0 50%}}
 .ds-name {font-weight:600; color:#2B3348; font-size:0.9rem;}
 .ds-link {font-size:0.85rem; color:#5B6576 !important; text-decoration:none;}
 .st-key-need_heat button p, .st-key-need_slope button p, .st-key-need_icing button p, .st-key-need_flow button p
@@ -201,7 +210,7 @@ def _disk_cache(fn):
     return wrap
 
 
-@st.cache_resource(show_spinner="시연 데이터를 준비하는 중...")
+@st.cache_resource(show_spinner=False)
 def _load():
     files = R.find_seoul_files([R.PROJECT_ROOT])
     L, E, geom = R.load_seoul(files)
@@ -215,7 +224,7 @@ def _load():
     return G, geom, polys, ctx, gdf, meta
 
 
-@st.cache_resource(show_spinner="서울 전역 경계쌍 계산 중...")
+@st.cache_resource(show_spinner=False)
 def _seoul_overview():
     """서울 전역 — 현행 열선 링크 경로와 경계쌍 하류 지점 (발표자료 분석·01과 같은 정의).
     경계쌍 = 상·하류 모두 골목길, 낙차 2 m 이상, 상류에만 열선이 있는 인접쌍."""
@@ -282,7 +291,7 @@ def _greedy_rows(B: float) -> list[dict]:
     return [_row(k, R.plan_metrics(ctx, S, B)) for k, S in _greedy_sets(B).items()]
 
 
-@st.cache_data(show_spinner="예산별 효과 계산 중...")
+@st.cache_data(show_spinner=False)
 @_disk_cache
 def _budget_curve(budgets: tuple, picks: tuple) -> pd.DataFrame:
     """예산별 경사위험 방지·위험경계 — 경사/통행량 기준(탐욕), 위험×통행량(δ=0), 제안(δ 하한)."""
@@ -638,7 +647,9 @@ def _problem_items(rt: pd.DataFrame, kind: str, n: int = 4) -> list[dict]:
                                  ["경사도", f"{r.slope_pct:.1f}%", f"낙상 확률 {r.risk:.3f}"]],
                                 extra=pname))
     else:
-        b = gm[gm.boundary_down].sort_values("max_inflow_drop_m", ascending=False).head(n)
+        # 26724: 로드뷰가 터널 안이라 현장을 보여 주기 어려워 제외 — 대표 3곳만
+        b = gm[gm.boundary_down & ~gm.link_id.astype(str).isin({"26724"})].sort_values(
+            "max_inflow_drop_m", ascending=False).head(min(n, 3))
         for r in b.itertuples():
             out.append(item(r, PROB_TYPES["B"],
                             [["낙차", f"{r.max_inflow_drop_m:.1f} m", "상류 열선 구간 → 하류"],
@@ -650,7 +661,7 @@ def _problem_items(rt: pd.DataFrame, kind: str, n: int = 4) -> list[dict]:
 # ══════════════════════════════════════════════════════════════════════
 # 지역 선택 (⓪) — 발표 대상지 외 지역은 서울 링크 자료로 그 자리에서 진단
 # ══════════════════════════════════════════════════════════════════════
-@st.cache_resource(show_spinner="서울 링크 자료 읽는 중...")
+@st.cache_resource(show_spinner=False)
 def _base():
     files = R.find_seoul_files([R.PROJECT_ROOT])
     L, E, geom = R.load_seoul(files)
@@ -661,7 +672,7 @@ def _base():
     return L, E, geom, polys, flow, dong, R.region_catalog(L, dong, flow)
 
 
-@st.cache_resource(show_spinner="지역 도로망 구성 중...")
+@st.cache_resource(show_spinner=False)
 def _region(gu: str, dongs: tuple, preset: bool) -> dict:
     """지역 그래프와 현행 진단에 쓰는 값. 발표 대상지는 _load()의 그래프·문맥을 그대로 쓴다."""
     if preset:
@@ -722,7 +733,7 @@ def _outline_labels(gu: str, dongs: tuple, preset: bool) -> list[dict]:
     return out
 
 
-@st.cache_data(show_spinner="추가 설치 위치 계산 중...")
+@st.cache_data(show_spinner=False)
 @_disk_cache
 def _addition(B_add: float, delta: float) -> dict:
     """발표 대상지 — 현행 열선 유지 + 추가 설치 MILP (결과는 직렬화 가능한 값만)."""
@@ -741,7 +752,40 @@ def _addition(B_add: float, delta: float) -> dict:
 # 보고서
 # ══════════════════════════════════════════════════════════════════════
 st.markdown(CSS, unsafe_allow_html=True)
+if not basemap.is_offline(st.session_state):        # 지도 타일이 덮기 전까지 반짝이는 자리 표시
+    st.markdown("<style>[data-testid='stDeckGlJsonChart'] {background:linear-gradient(90deg,#EEF1F5 25%,#F7F8FA 37%,"
+                "#EEF1F5 63%); background-size:400% 100%; animation:sk 1.3s ease infinite; border-radius:8px;}</style>",
+                unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def _warmed() -> set:
+    """이 서버에서 이미 계산해 둔 것 — 처음 한 번만 스켈레톤을 보여 준다."""
+    return set()
+
+
+def _skeleton_html(blocks=("t", "m", "m", "m", "map")) -> str:
+    h = {"t": "<div class='sk sk-t'></div>", "m": "<div class='sk sk-m'></div>",
+         "map": "<div class='sk sk-map'></div>"}
+    return ("<div class='sk-wrap'><div class='sk sk-h'></div><div class='sk-row'>"
+            + "".join(h[b] for b in blocks if b == "m") + "</div>"
+            + "".join(h[b] for b in blocks if b == "map") + "<div class='sk-note'>자료를 불러오는 중…</div></div>")
+
+
+_warm = _warmed()
+_reg0 = st.session_state.get("demo_region", (R.PRESET_GU, R.PRESET_DONGS, True))
+_ph0 = st.session_state.get("demo_phase", "⓪ 대상 지역")
+_need = [k for k in ("load", f"region:{_reg0}", "seoul" if _ph0.startswith("①") else None) if k and k not in _warm]
+_sk = st.empty()
+if _need:
+    _sk.markdown(_skeleton_html(), unsafe_allow_html=True)
 G, geom, polys, ctx, gdf, meta = _load()          # 발표 대상지 4개 동 — ② 최적 배치에 쓴다
+if _need:
+    _region(*_reg0)
+    if "seoul" in _need:
+        _seoul_overview()
+    _warm.update(_need)
+_sk.empty()
 cur = ctx.current
 OUT4 = _outline(R.PRESET_GU, R.PRESET_DONGS, True)
 golmok = [n for n in G.nodes() if G.nodes[n].get("road_type") == "골목길"]
