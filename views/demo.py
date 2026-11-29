@@ -1428,29 +1428,32 @@ def _scenario_section(num: int, fnum: int = 11):
                 color=sc2, tooltip=["시나리오", alt.Tooltip("부제:N", title="조건"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
                                     alt.Tooltip("하류 전이위험:Q", format=",.1f"), "위험경계"])
             + pts2.mark_text(align="left", dx=10, dy=-8, fontSize=12, fontWeight="bold", color=INK).encode(text="시나리오:N"))
-    cg = st.columns([1.6, 1], gap="large")
-    cg[0].altair_chart(scat.properties(height=380), use_container_width=True)
-    with cg[1]:
-        sub = st.columns(3)
-        for col, (lab, fmt, better) in zip(sub, [("경사위험 방지 (건)", ",.0f", "↑"), ("위험경계 (곳)", "d", "↓"),
-                                                 ("하류 전이위험", ",.0f", "↓")]):
-            d_ = long_[long_["지표"] == lab]
-            bb = alt.Chart(d_).encode(x=alt.X("시나리오:N", sort=names, title=None, axis=alt.Axis(labels=False, ticks=False)),
-                                      y=alt.Y("값:Q", title=None, axis=None,
-                                              scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.18)))
-            col.markdown(f"<div class='tr-mul' style='text-align:left'>{lab} {better}</div>", unsafe_allow_html=True)
-            col.altair_chart((bb.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=18).encode(color=sc2)
-                              + bb.mark_text(dy=-7, fontSize=10, color=INK).encode(text=alt.Text("값:Q", format=fmt)))
-                             .properties(height=300), use_container_width=True)
-        st.markdown(" ".join(f"<span style='color:{c};font-weight:700'>●</span> {n}" for n, c in
-                             zip(names, SC_PAL)),
-                    unsafe_allow_html=True)
+    st.altair_chart(scat.properties(height=400), use_container_width=True)
+    short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
+    long_s = long_.assign(이름=long_["시나리오"].map(short))
+    snames = [short[n] for n in names]
+    sub = st.columns(3, gap="large")
+    for col, (lab, fmt, better) in zip(sub, [("경사위험 방지 (건)", ",.0f", "클수록 좋음"), ("위험경계 (곳)", "d", "작을수록 좋음"),
+                                             ("하류 전이위험", ",.0f", "작을수록 좋음")]):
+        d_ = long_s[long_s["지표"] == lab]
+        bb = alt.Chart(d_).encode(
+            x=alt.X("이름:N", sort=snames, title=None,
+                    scale=alt.Scale(paddingInner=0.28, paddingOuter=0.15),
+                    axis=alt.Axis(labelAngle=0, labelFontSize=12, labelColor=INK, ticks=False, domain=False)),
+            y=alt.Y("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.15)))
+        col.altair_chart((bb.mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6).encode(
+                              color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
+                          + bb.mark_text(dy=-9, fontSize=13, fontWeight="bold", color=INK)
+                          .encode(text=alt.Text("값:Q", format=fmt)))
+                         .properties(height=230, title=alt.TitleParams(lab, subtitle=better, subtitleColor="#8A93A3",
+                                                                       fontSize=13, anchor="start")),
+                         use_container_width=True)
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
                      use_container_width=True)
-    _fig(fnum, "좌측: 가로 경사위험 방지 · 세로 하류 전이위험, 회색 점·선 = 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선"
+    _fig(fnum, "위: 가로 경사위험 방지 · 세로 하류 전이위험, 회색 점·선 = 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선"
                "(진할수록 큰 예산, 점선 = 현행·+30% 예산선), "
-               "색 점 = 시나리오 — 오른쪽 아래일수록 좋음 · 우측: 지표별 비교 · "
+               "색 점 = 시나리오 — 오른쪽 아래일수록 좋음 · 아래: 지표별 비교 · "
                "S1·S2는 발표 시나리오, 추가 설치는 현행 열선을 두고 예산만큼 더한 결과(예산은 현행 + 추가)")
 
 
