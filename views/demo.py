@@ -1119,15 +1119,15 @@ if phase == PHASES[1]:
                         "txt": [f"{tot.get(c, 0):.1f} km · 열선 {100*cov[c]:.0f}%" for c in cls_lab]})
     H2 = 270
     leg = dict(orient="top", title=None, direction="horizontal")
-    ch = alt.Chart(agg).mark_bar(cornerRadiusEnd=3, height=22).encode(
-        y=alt.Y("구간:N", sort=cls_lab, title=None),
+    ch = alt.Chart(agg).mark_bar(cornerRadiusEnd=3).encode(
+        y=alt.Y("구간:N", sort=cls_lab, title=None, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
         x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero", scale=alt.Scale(domainMax=float(tot.max()) * 1.55)),
         color=alt.Color("열선:N", scale=alt.Scale(domain=["미설치", "설치"], range=["#D5DAE1", "#1F6FEB"]),
                         legend=alt.Legend(**leg)),
         order=alt.Order("열선:N", sort="descending"),
         tooltip=[alt.Tooltip("구간:N", title="경사 구간"), alt.Tooltip("열선:N", title="열선"), alt.Tooltip("km:Q", title="연장 (km)", format=".2f")])
     txt = alt.Chart(lab).mark_text(align="left", dx=5, fontSize=11, color=INK).encode(
-        y=alt.Y("구간:N", sort=cls_lab), x="km:Q", text="txt:N")
+        y=alt.Y("구간:N", sort=cls_lab, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)), x="km:Q", text="txt:N")
     # 경사별 낙상(미끄러질) 확률 — WinterLab MAA 경험분포
     xs = np.round(np.arange(0, 30.01, 0.25), 2)
     rc = pd.DataFrame({"경사": xs, "확률": [obs_risk(v) for v in xs]})
@@ -1149,8 +1149,8 @@ if phase == PHASES[1]:
         dd_ = gm.assign(위험군=np.where(gm.steep, "위험군", "일반")).groupby(["dong", "위험군"]).length_m.sum().div(1000)
         dd_ = dd_.rename("km").reset_index()
         order_d = list(dd_[dd_.위험군 == "위험군"].sort_values("km", ascending=False).dong)
-        c2[2].altair_chart(alt.Chart(dd_).mark_bar(cornerRadiusEnd=3, height=22).encode(
-            y=alt.Y("dong:N", sort=order_d, title=None),
+        c2[2].altair_chart(alt.Chart(dd_).mark_bar(cornerRadiusEnd=3).encode(
+            y=alt.Y("dong:N", sort=order_d, title=None, scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15)),
             x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero"),
             color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#D5DAE1"]),
                             legend=alt.Legend(**leg)),
