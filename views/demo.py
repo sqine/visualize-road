@@ -43,8 +43,38 @@ _BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEA
 #: 설치 단가 상한 — 용산구 2026년 도로 열선 8곳 1.3 km 16억 원(서울신문 2026.2.27)
 UNIT_HIGH_WON = 16e8 / 1300
 INK = "#2B3348"
-PLAN_COLORS = {"현행 실제": "#5B8DEF", "경사 기준": "#C9CFD8", "통행량 기준": "#AEB6C2",
-               "위험×통행량": "#7D8796", "제안": "#E0674A"}
+# 차트 색 — 역할별로 한 가지씩 (지도와 같은 뜻)
+#   현행 열선·현행 = 파랑, 제안·선정·추가 = 주황, 위험(미끄러질 확률·위험군) = 적갈, 경계 하류 = 남색,
+#   비교 기준(경사·통행량·위험×통행량) = 황토·청록·보라, 미설치·일반·배경 = 연회색
+COL_HEAT, COL_SEL, COL_RISK, COL_BND = "#1F6FEB", "#E0674A", "#B4401F", "#2E3A59"
+COL_SLOPE, COL_FLOW, COL_EF, COL_MUTED, COL_RULE = "#C9952B", "#2E7D6B", "#7A4FB5", "#D5DAE1", "#8A93A3"
+PLAN_COLORS = {"현행 실제": COL_HEAT, "경사 기준": COL_SLOPE, "통행량 기준": COL_FLOW,
+               "위험×통행량": COL_EF, "제안": COL_SEL}
+
+
+def _alt_theme():
+    """모든 차트 공통 — 글꼴, 축·격자·범례를 연하게."""
+    lab = {"labelColor": "#5B6576", "titleColor": "#5B6576", "labelFontSize": 11, "titleFontSize": 12,
+           "titleFontWeight": 400}
+    return {"config": {
+        "font": "Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif",
+        "view": {"stroke": None},
+        "axis": {**lab, "gridColor": "#EEF1F5", "domainColor": "#D5DAE1", "tickColor": "#D5DAE1"},
+        "legend": {"labelColor": "#5B6576", "labelFontSize": 12, "titleColor": "#5B6576", "symbolSize": 90},
+        "title": {"color": INK, "fontSize": 13, "fontWeight": 600, "anchor": "start"},
+        "bar": {"cornerRadiusEnd": 3},
+        "line": {"strokeWidth": 2.2},
+    }}
+
+
+try:                                                # altair 5.5+ / 6
+    alt.theme.register("road_demo", enable=True)(_alt_theme)
+except Exception:
+    try:                                            # altair 5.0~5.4
+        alt.themes.register("road_demo", _alt_theme)
+        alt.themes.enable("road_demo")
+    except Exception:                               # 그 밖 — 기본 테마로 그린다
+        pass
 
 CSS = """
 <style>
@@ -84,6 +114,11 @@ CSS = """
 [class*="st-key-pbtn_"] {position:absolute !important; inset:0; width:100% !important; height:100% !important; z-index:5; margin:0 !important;}
 [class*="st-key-pbtn_"] div, [class*="st-key-pbtn_"] button {width:100% !important; height:100% !important;}
 [class*="st-key-pbtn_"] button {opacity:0; cursor:pointer;}
+.ip {position:relative; display:inline-block; color:#8A93A3; cursor:help; font-size:0.85em; margin-left:0.15rem;}
+.ip .ip-box {visibility:hidden; opacity:0; position:absolute; left:50%; bottom:130%; transform:translateX(-50%);
+  width:max-content; max-width:360px; white-space:pre-line; background:#2B3348; color:#fff; font-size:0.78rem;
+  line-height:1.45; padding:0.5rem 0.65rem; border-radius:6px; z-index:50; transition:opacity .12s; font-weight:400;}
+.ip:hover .ip-box, .ip:focus .ip-box {visibility:visible; opacity:1;}
 .ds-name {font-weight:600; color:#2B3348; font-size:0.9rem;}
 .ds-link {font-size:0.85rem; color:#5B6576 !important; text-decoration:none;}
 .st-key-need_heat button p, .st-key-need_slope button p, .st-key-need_icing button p, .st-key-need_flow button p
@@ -486,12 +521,20 @@ def _metric(col, label, value, note=None, good=None):
         col.metric(label, value, note, delta_color="off")
 
 
-def _fig(n, text):
-    st.markdown(f"<div class='rp-fig'><b>그림 {n}.</b> {text}</div>", unsafe_allow_html=True)
+def _tip(info: str | None) -> str:
+    """ⓘ — 마우스를 올리면 출처·자료·기준이 뜨는 작은 표시 (그림·표·자료 공용)."""
+    if not info:
+        return ""
+    import html as _h
+    return f"<span class='ip' tabindex='0'>ⓘ<span class='ip-box'>{_h.escape(info)}</span></span>"
 
 
-def _tbl(n, text):
-    st.markdown(f"<div class='rp-fig'><b>표 {n}.</b> {text}</div>", unsafe_allow_html=True)
+def _fig(n, text, info=None):
+    st.markdown(f"<div class='rp-fig'><b>그림 {n}.</b> {text} {_tip(info)}</div>", unsafe_allow_html=True)
+
+
+def _tbl(n, text, info=None):
+    st.markdown(f"<div class='rp-fig'><b>표 {n}.</b> {text} {_tip(info)}</div>", unsafe_allow_html=True)
 
 
 def _footer():
@@ -861,7 +904,8 @@ if phase == PHASES[0]:
         st.markdown("**자료**")
         for name, key, desc, site, url in DATA_SOURCES:
             rc = st.columns([1.1, 0.7, 1.6], vertical_alignment="center")
-            rc[0].markdown(f"<span class='ds-name'>{name}</span>", unsafe_allow_html=True)
+            rc[0].markdown(f"<span class='ds-name'>{name}</span> {_tip(desc + chr(10) + '제공: ' + DATA_ORG[key])}",
+                           unsafe_allow_html=True)
             if have[key]:
                 rc[1].markdown("<span class='ds-badge ok'>있음</span>", unsafe_allow_html=True)
             elif rc[1].button("필요", key=f"need_{key}", type="tertiary", help="눌러서 필요한 자료 보기"):
@@ -981,12 +1025,14 @@ if phase == PHASES[1]:
                 x=alt.X("값:Q", title=None, axis=None, scale=alt.Scale(domainMax=float(d_["값"].max()) * 1.25)))
             col.altair_chart((base_.mark_bar(cornerRadiusEnd=4, height=26).encode(
                                   color=alt.Color("구분:N", scale=alt.Scale(domain=["경계 하류", "일반 골목길"],
-                                                                           range=["#2E3A59", "#C9D2E0"]), legend=None))
+                                                                           range=["#2E3A59", "#D5DAE1"]), legend=None))
                               + base_.mark_text(align="left", dx=5, fontSize=12, color=INK)
                               .encode(text=alt.Text("값:Q", format=d_.iloc[0]["f"]))).properties(height=110),
                              use_container_width=True)
-        _fig(1, f"{rlabel} · 경계쌍 = 상·하류 모두 골목길, 고도차 2 m 이상, 상류에만 열선 · "
-                f"경계 하류 {len(down_)}곳 vs 일반 골목길 {len(gol_ - down_):,}곳")
+        _fig(1, f"{rlabel} · 경계 하류 {len(down_)}곳 vs 일반 골목길 {len(gol_ - down_):,}곳",
+             info="경계쌍: 서로 맞닿은 골목길 중 중점 고도차 2 m 이상이고 상류에만 열선이 있는 쌍\n"
+                  "하류 방치 비율: 상류에 열선이 있는 쌍 중 하류가 비어 있는 비율\n"
+                  "위험군: 경사도 5.56% 이상\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5), 도로링크 매칭")
     else:
         st.caption("이 지역에는 경계쌍이 없어 비교를 생략합니다.")
     gu_polys, _ = basemap._gu_rows()
@@ -1011,7 +1057,8 @@ if phase == PHASES[1]:
                          map_style=pdk.map_styles.CARTO_LIGHT, tooltip=tip, height=520)
     st.pydeck_chart(sdeck, use_container_width=True, height=520)
     _fig(2, f"서울 전역 · 파란 선: 현행 열선 · 남색 점: 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍) · "
-            "주황 영역: 대상 지역")
+            "주황 영역: 대상 지역", info="도로링크: 서울시 TBGIS 180,460개 · 도로유형: OpenStreetMap 매칭\n"
+                                     "열선: 서울 열린데이터광장(2026.5) · 경사: 1:1,000 수치지형도")
 
     risk_of = dict(zip(rt.link_id, rt.risk))
     _rk = lambda n: risk_of.get(str(Gr.nodes[n].get("link_id") or n))  # noqa: E731
@@ -1034,8 +1081,10 @@ if phase == PHASES[1]:
     except TypeError:   # 구버전 Streamlit — 클릭 선택 없음
         ev = None
         st.pydeck_chart(_deck(Gr, out_r, layers, 480), use_container_width=True, height=480)
-    _fig(3, f"{rlabel} · 골목길: 미끄러질 확률 P(MAA &lt; 경사), 어두울수록 높음 · 파란 점선: 현행 열선 · "
-            "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향" + (" · 사진: 카카오맵 로드뷰" if rpreset else ""))
+    _fig(3, f"{rlabel} · 골목길: 낙상 확률, 어두울수록 높음 · 파란 점선: 현행 열선 · "
+            "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향",
+         info="낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 50 m 안 링크에 매칭\n"
+              "사진: 카카오맵 로드뷰 캡처")
 
     sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
     if sel:
@@ -1064,7 +1113,7 @@ if phase == PHASES[1]:
     ch = alt.Chart(agg).mark_bar(cornerRadiusEnd=3, height=22).encode(
         y=alt.Y("구간:N", sort=cls_lab, title=None),
         x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero", scale=alt.Scale(domainMax=float(tot.max()) * 1.55)),
-        color=alt.Color("열선:N", scale=alt.Scale(domain=["미설치", "설치"], range=["#C9CFD8", "#1F6FEB"]),
+        color=alt.Color("열선:N", scale=alt.Scale(domain=["미설치", "설치"], range=["#D5DAE1", "#1F6FEB"]),
                         legend=alt.Legend(**leg)),
         order=alt.Order("열선:N", sort="descending"),
         tooltip=["구간", "열선", alt.Tooltip("km:Q", format=".2f")])
@@ -1076,15 +1125,16 @@ if phase == PHASES[1]:
     marks = pd.DataFrame({"경사": [5.56, 10, 15, 21.3], "확률": [obs_risk(v) for v in (5.56, 10, 15, 21.3)]})
     marks["txt"] = [f"{a:g}% → {b:.2f}" for a, b in zip(marks["경사"], marks["확률"])]
     rk_ch = (alt.Chart(rc).mark_line(interpolate="step-after", color="#B4401F", strokeWidth=2.2).encode(
-                 x=alt.X("경사:Q", title="경사 (%)", scale=alt.Scale(domain=[0, 30])),
-                 y=alt.Y("확률:Q", title="미끄러질 확률", scale=alt.Scale(domain=[0, 1.05])),
+                 x=alt.X("경사:Q", title="경사도 (%)", scale=alt.Scale(domain=[0, 30])),
+                 y=alt.Y("확률:Q", title="낙상(미끄러짐) 확률", scale=alt.Scale(domain=[0, 1.05])),
                  tooltip=[alt.Tooltip("경사:Q", format=".2f"), alt.Tooltip("확률:Q", format=".3f")])
              + alt.Chart(marks).mark_point(filled=True, size=55, color="#B4401F").encode(x="경사:Q", y="확률:Q")
              + alt.Chart(marks).mark_text(align="left", dx=6, dy=10, fontSize=11, color=INK).encode(
                  x="경사:Q", y="확률:Q", text="txt:N")
-             + alt.Chart(pd.DataFrame({"경사": [5.56]})).mark_rule(strokeDash=[4, 3], color="#8A93A3").encode(x="경사:Q"))
+             + alt.Chart(pd.DataFrame({"경사": [5.56]})).mark_rule(strokeDash=[4, 3], color="#8A93A3").encode(x="경사:Q")
+             ).properties(title="경사별 낙상 확률")
     c2 = st.columns(3, gap="medium")
-    c2[0].altair_chart((ch + txt).properties(height=H2), use_container_width=True)
+    c2[0].altair_chart((ch + txt).properties(height=H2, title="경사 구간별 골목길 연장"), use_container_width=True)
     c2[1].altair_chart(rk_ch.properties(height=H2 + 21), use_container_width=True)
     if gm.dong.nunique() >= 2:
         dd_ = gm.assign(위험군=np.where(gm.steep, "위험군", "일반")).groupby(["dong", "위험군"]).length_m.sum().div(1000)
@@ -1093,9 +1143,9 @@ if phase == PHASES[1]:
         c2[2].altair_chart(alt.Chart(dd_).mark_bar(cornerRadiusEnd=3, height=22).encode(
             y=alt.Y("dong:N", sort=order_d, title=None),
             x=alt.X("km:Q", title="골목길 연장 (km)", stack="zero"),
-            color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#E3D7D2"]),
+            color=alt.Color("위험군:N", scale=alt.Scale(domain=["위험군", "일반"], range=["#B4401F", "#D5DAE1"]),
                             legend=alt.Legend(**leg)),
-            tooltip=["dong", "위험군", alt.Tooltip("km:Q", format=".2f")]).properties(height=H2),
+            tooltip=["dong", "위험군", alt.Tooltip("km:Q", format=".2f")]).properties(height=H2, title="행정동별 위험군 골목길"),
             use_container_width=True)
         right_txt = "우측: 행정동별 위험군(경사 5.56% 이상) 골목길 연장"
     else:
@@ -1103,8 +1153,10 @@ if phase == PHASES[1]:
             y=alt.Y("slope_pct:Q", bin=alt.Bin(step=2.5), title="경사 (%)"),
             x=alt.X("sum(length_m):Q", title="연장 (m)")).properties(height=H2 + 21), use_container_width=True)
         right_txt = "우측: 경사별 골목길 연장 분포"
-    _fig(4, "좌측: 경사 구간별 골목길 연장과 열선 설치 비율 · 가운데: 경사별 미끄러질 확률(WinterLab 빙판 보행 실험, "
-            "점선 = 위험군 기준 5.56%) · " + right_txt)
+    _fig(4, "좌측: 경사 구간별 골목길 연장과 열선 설치 비율 · 가운데: 경사별 낙상 확률(점선 = 위험군 기준 5.56%) · " + right_txt,
+         info="경사도: 국토지리정보원·서울특별시 1:1,000 수치지형도에서 도로링크 양 끝 표고 차 ÷ 거리\n"
+              "낙상 확률: Dadkhah 외(2026) WinterLab 빙판 경사 보행 실험 58세션의 최대 안전 경사(MAA) 경험분포 "
+              "P(MAA < 경사도)\n위험군: 경사도 5.56% 이상(확률 0.414 이상)\n열선: 서울 열린데이터광장 도로열선 설치현황(2026.5)")
 
     # ── 3. 문제 구간 — 현장에서 보기 ────────────────────────────────────
     st.header("3. 문제 구간 — 현장에서 보기")
@@ -1176,9 +1228,11 @@ if phase == PHASES[1]:
                 _boundary_popup(o2)
         else:
             st.session_state.pop("_shown_prob", None)
-        _fig(5, "번호 원: 유형별 대표 구간(누르면 크게) · 파란 점선: 현행 열선"
-                + (" · 회색 점: 편의시설(OpenStreetMap, 약국 제외), 반경 150 m 안의 위험군·미설치 골목 중 통행이 가장 많은 곳"
-                   if pkey == "C" else "") + " · 사진: 카카오맵 로드뷰")
+        _fig(5, "번호 원: 유형별 대표 구간(누르면 크게) · 파란 점선: 현행 열선" + (" · 회색 점: 편의시설" if pkey == "C" else ""),
+             info="편의시설: OpenStreetMap(© OpenStreetMap contributors), 약국 제외\n"
+                  "편의시설 주변: 반경 150 m 안의 위험군·열선 미설치 골목 중 기대 미끄러짐이 가장 큰 곳\n"
+                  "통행 적은 열선: 현행 열선 구간 중 기대 미끄러짐(확률 × 유동인구)이 가장 작은 곳\n"
+                  "유동인구: 서울시 B030 10 m 도로구간 추정, 평일 06~11시·연령 전체\n사진: 카카오맵 로드뷰 캡처")
 
     # ── 4. 전면 설치 시 규모 ────────────────────────────────────────
     st.header("4. 위험군 골목길 전면 설치 시")
@@ -1242,8 +1296,9 @@ if phase == PHASES[1]:
             st.altair_chart(lc.properties(height=230), use_container_width=True)
 
     _full_install()
-    _tbl(1, "단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로). 참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문). "
-            "전기료: 1.7 km당 연 4천만 원(은평시민신문 2023). 예산은 위험군 미설치 구간 길이에 단가를 곱해 환산.")
+    _tbl(1, "예산은 위험군 미설치 구간 길이에 단가를 곱해 환산 · 기대 미끄러짐 방지는 (확률 × 유동인구) ÷ 길이가 큰 순으로 설치",
+         info="단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로)\n"
+              "참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문)\n전기료: 1.7 km당 연 4천만 원(은평시민신문 2023)")
     st.stop()
 
 # ── ② 최적 배치 — 유동인구가 있는 발표 대상지만 ─────────────────────────
@@ -1333,8 +1388,8 @@ def _scenario_section(num: int, fnum: int = 11):
                          "위험경계": v["bnd"], "예산": v["B"] / 1e8} for n, sb, v in cols])
     cloud = gdf[["_B", "δ", "경사위험방지", "전이위험_하류통행"]].assign(예산=gdf["_B"] / 1e8).rename(columns={"경사위험방지": "경사위험 방지",
                                                           "전이위험_하류통행": "하류 전이위험"})
-    sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=(["#1F6FEB", "#E0674A", "#B4401F"]
-                    + ["#2E7D6B", "#7A4FB5", "#C9952B", "#5E6878"])[:len(names)]), legend=None)
+    SC_PAL = [COL_HEAT, COL_SEL, COL_RISK, COL_FLOW, COL_EF, COL_SLOPE, "#5E6878"]
+    sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=SC_PAL[:len(names)]), legend=None)
     bgc = alt.Chart(cloud).mark_circle(size=22, opacity=0.35).encode(
         x=alt.X("경사위험 방지:Q", title="경사위험 방지 (건) → 클수록 좋음"),
         y=alt.Y("하류 전이위험:Q", title="하류 전이위험 ↓ 작을수록 좋음"),
@@ -1362,7 +1417,7 @@ def _scenario_section(num: int, fnum: int = 11):
                               + bb.mark_text(dy=-7, fontSize=10, color=INK).encode(text=alt.Text("값:Q", format=fmt)))
                              .properties(height=300), use_container_width=True)
         st.markdown(" ".join(f"<span style='color:{c};font-weight:700'>●</span> {n}" for n, c in
-                             zip(names, (["#1F6FEB", "#E0674A", "#B4401F", "#2E7D6B", "#7A4FB5", "#C9952B", "#5E6878"]))),
+                             zip(names, SC_PAL)),
                     unsafe_allow_html=True)
     with st.expander("수치 표"):
         st.dataframe(pd.DataFrame({lab: vals for lab, vals, _ in rows_}, index=[f"{n} {sb}".strip() for n, sb, _ in cols]),
@@ -1414,73 +1469,108 @@ if omode == MODES[0]:
         _metric(st, "위험경계", f"{tot['boundary']}곳", good=f"{tot['boundary'] - base['boundary']:+d}곳 (현행 {base['boundary']}곳 대비)")
         _metric(st, "하류 전이위험", f"{tot['exposure']:,.1f}",
                 good=f"{100*(tot['exposure']/max(base['exposure'],1e-9)-1):+.0f}% (현행 {base['exposure']:,.1f} 대비)")
-    # 묶음 — 신규 구간과, 그것과 맞닿은 현행 열선을 한데 묶은 덩어리 (도로망 인접 기준)
-    import networkx as nx
-    H_ = set(cur_links4)
-    comps = [c for c in nx.connected_components(G.subgraph(new | H_)) if c & new] if new else []
-    comps.sort(key=lambda c: -sum(ctx.risk[n] * ctx.flow[n] for n in c & new))
+    # 권역 — 신규 구간 위치를 공간적으로 3개 권역으로 묶는다 (k-평균, 길이 가중). 지도에는 원으로 표시.
+    K_CL = 3
+    nl = sorted(new, key=str)
+    comps = []
+    if nl:
+        xy = np.array([[G.nodes[n]["lon"] * math.cos(math.radians(G.nodes[n]["lat"])), G.nodes[n]["lat"]] for n in nl])
+        w = np.array([max(G.nodes[n].get("length_m") or 1.0, 1.0) for n in nl])
+        k = min(K_CL, len(nl))
+        cen = [xy[int(np.argmax(w))]]                         # 가장 먼 점부터 고르는 결정적 초기값
+        while len(cen) < k:
+            dmin = np.min([np.hypot(*(xy - c).T) for c in cen], axis=0)
+            cen.append(xy[int(np.argmax(dmin))])
+        cen = np.array(cen)
+        for _ in range(30):
+            lab = np.argmin([np.hypot(*(xy - c).T) for c in cen], axis=0)
+            cen = np.array([np.average(xy[lab == g], axis=0, weights=w[lab == g]) if (lab == g).any() else cen[g]
+                            for g in range(k)])
+        for g in range(k):
+            mem = {n for n, l_ in zip(nl, lab) if l_ == g}
+            if mem:
+                comps.append(mem)
+    comps.sort(key=lambda c: -sum(ctx.risk[n] * ctx.flow[n] for n in c))
+
+    def _circle(c):
+        """권역 원 — 중심(위경도)과 반경(m). 신규 구간 끝까지 담고 40 m 여유."""
+        pts = [p_ for r in _paths(G, geom, c, C_SEL, 1) for p_ in r["path"]]
+        lo_, la_ = float(np.mean([p_[0] for p_ in pts])), float(np.mean([p_[1] for p_ in pts]))
+        kx = 111_320 * math.cos(math.radians(la_))
+        rad = max(np.hypot((np.array([p_[0] for p_ in pts]) - lo_) * kx, (np.array([p_[1] for p_ in pts]) - la_) * 111_320)) + 40
+        return lo_, la_, float(rad)
+
+    circ = [_circle(c) for c in comps]
+    CL_COL = [[46, 58, 89], [46, 125, 107], [122, 79, 181]]
     with mapc:
-        lab_rows = [{"p": [float(np.mean([G.nodes[n]["lon"] for n in c])), float(np.mean([G.nodes[n]["lat"] for n in c]))],
-                     "t": str(k_ + 1), "title": f"묶음 {k_ + 1}", "body": ""} for k_, c in enumerate(comps)]
+        ring_rows = [{"p": [lo_, la_], "lp": [lo_, la_ + rad / 111_320], "r": rad, "col": CL_COL[k_ % 3], "t": f"권역 {k_ + 1}",
+                      "title": f"권역 {k_ + 1}", "body": f"신규 {len(comps[k_])}구간"}
+                     for k_, (lo_, la_, rad) in enumerate(circ)]
         ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.4), "a-bg"),
               _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
               _path_layer(_paths(G, geom, new, C_SEL, 6, "추가 설치"), "a-new"),
               *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "a"),
-              pdk.Layer("ScatterplotLayer", lab_rows, id="cl-dot", get_position="p", get_radius=10,
-                        radius_units='"pixels"', get_fill_color=[60, 60, 60, 210], stroked=True,
-                        get_line_color=[255, 255, 255], line_width_min_pixels=2, pickable=True),
-              pdk.Layer("TextLayer", lab_rows, id="cl-txt", get_position="p", get_text="t", get_size=11,
-                        size_units='"pixels"', get_color=[255, 255, 255], font_weight=700)]
+              pdk.Layer("ScatterplotLayer", ring_rows, id="cl-ring", get_position="p", get_radius="r",
+                        radius_units='"meters"', filled=False, stroked=True, get_line_color="col",
+                        line_width_min_pixels=2.5, pickable=False),
+              pdk.Layer("TextLayer", ring_rows, id="cl-txt", get_position="lp", get_text="t", get_size=13,
+                        size_units='"pixels"', get_color="col", font_weight=700, get_pixel_offset=[0, -10],
+                        character_set='"auto"', font_family='"Apple SD Gothic Neo, Noto Sans KR, sans-serif"',
+                        font_settings={"sdf": True}, outline_width=3, outline_color=[255, 255, 255, 230])]
         st.pydeck_chart(_deck(G, OUT4, ly, 600, 14.0), use_container_width=True, height=600)
     _fig(6, "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류 · "
-            "회색 번호: 묶음(아래에서 확대)")
+            "큰 원: 추가 설치 권역(아래에서 확대)",
+         info="권역: 추가 설치 구간의 위치를 길이 가중 k-평균으로 3개로 묶은 것, 기대 미끄러짐이 큰 순\n"
+              "편익 = 미끄러질 확률 × 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
 
-    # ── 묶음별 확대 — 카드를 누르면 왼쪽 지도가 그 묶음으로 확대된다 ─────────────
+    # ── 권역별 확대 — 카드를 누르면 왼쪽 지도가 그 권역으로 확대된다 ─────────────
     if comps:
-        st.markdown("##### 묶음별 확대")
+        st.markdown("##### 권역별 확대")
         st.session_state.setdefault("demo_cl", 0)
         if st.session_state["demo_cl"] >= len(comps):
             st.session_state["demo_cl"] = 0
+        kx0 = 111_320 * math.cos(math.radians(37.6))
         info = []
         for k_, c in enumerate(comps):
-            cn, ch = c & new, c & H_
-            b0 = [(i, j) for (i, j) in _bounds(ctx.D_all, cur_links4) if i in c or j in c]
-            b1 = [(i, j) for (i, j) in _bounds(ctx.D_all, cur_links4 | new) if i in c or j in c]
-            info.append({"k": k_, "c": c, "new": cn, "old": ch,
-                         "dong": ", ".join(sorted({str(G.nodes[n].get("dong")) for n in c})),
-                         "new_m": sum(G.nodes[n].get("length_m") or 0 for n in cn),
+            lo_, la_, rad = circ[k_]
+            inside = {n for n in G.nodes() if math.hypot((G.nodes[n]["lon"] - lo_) * kx0,
+                                                        (G.nodes[n]["lat"] - la_) * 111_320) <= rad}
+            ch = inside & set(cur_links4)
+            b0 = [p_ for p_ in _bounds(ctx.D_all, cur_links4) if p_[1] in inside]
+            b1 = [p_ for p_ in _bounds(ctx.D_all, cur_links4 | new) if p_[1] in inside]
+            info.append({"k": k_, "c": c, "old": ch, "dong": ", ".join(sorted({str(G.nodes[n].get("dong")) for n in c})),
+                         "new_m": sum(G.nodes[n].get("length_m") or 0 for n in c),
                          "old_m": sum(G.nodes[n].get("length_m") or 0 for n in ch),
-                         "ef": sum(ctx.risk[n] * ctx.flow[n] for n in cn), "b0": len(b0), "b1": len(b1)})
+                         "ef": sum(ctx.risk[n] * ctx.flow[n] for n in c), "b0": len(b0), "b1": len(b1), "rad": rad})
         zc = st.columns([1.7, 1], gap="medium")
         it = info[st.session_state["demo_cl"]]
         with zc[0]:
-            lons = [p_[0] for r in _paths(G, geom, it["c"], C_SEL, 1) for p_ in r["path"]]
-            lats = [p_[1] for r in _paths(G, geom, it["c"], C_SEL, 1) for p_ in r["path"]]
-            cy, cx = (min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2
-            span = max(max(lats) - min(lats), (max(lons) - min(lons)) * math.cos(math.radians(cy)), 0.0012)
-            zz = float(np.clip(7.3 + math.log2(1 / span), 14.3, 17.5))
+            lo_, la_, rad = circ[it["k"]]
+            zz = float(np.clip(math.log2(40_075_016 * math.cos(math.radians(la_)) * 230 / (256 * 2.3 * rad)), 13.5, 17.5))
             lyz = [_path_layer(_paths(G, geom, golmok, C_BG, 2), "z-bg"),
                    _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 6, "현행 열선")), "z-heat"),
                    _path_layer(_paths(G, geom, new, C_SEL, 8, "추가 설치"), "z-new"),
-                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "z")]
-            st.pydeck_chart(_deck(G, OUT4, lyz, 460, zz, center=(cy, cx)), use_container_width=True, height=460,
+                   *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "z"),
+                   pdk.Layer("ScatterplotLayer", [ring_rows[it["k"]]], id="z-ring", get_position="p", get_radius="r",
+                             radius_units='"meters"', filled=False, stroked=True, get_line_color="col",
+                             line_width_min_pixels=2.5)]
+            st.pydeck_chart(_deck(G, OUT4, lyz, 460, zz, center=(la_, lo_)), use_container_width=True, height=460,
                             key=f"zoom_{it['k']}")
         with zc[1]:
-            with st.container(height=460, border=False):
-                for x in info:
-                    on = x["k"] == st.session_state["demo_cl"]
-                    with st.container(key=f"clcard_{x['k']}", border=True):
-                        st.markdown(
-                            f"<div class='rp-fig' style='margin:0'><b>{'▸ ' if on else ''}묶음 {x['k'] + 1}</b> · {x['dong']}<br/>"
-                            f"신규 {len(x['new'])}구간 {x['new_m']:,.0f} m"
-                            + (f" + 현행 {len(x['old'])}구간 {x['old_m']:,.0f} m" if x["old"] else " (현행 열선과 떨어짐)")
-                            + f"<br/>기대 미끄러짐 +{x['ef']:,.1f}건 · 경계 {x['b0']} → {x['b1']}</div>",
-                            unsafe_allow_html=True)
-                        if st.button("보기", key=f"clbtn_{x['k']}"):
-                            st.session_state["demo_cl"] = x["k"]
-                            st.rerun()
-        _fig(7, f"묶음 {it['k'] + 1} 확대 · 묶음 = 추가 설치 구간과 맞닿은 현행 열선을 도로망 인접 기준으로 묶은 것, "
-                f"기대 미끄러짐이 큰 순 · 카드를 누르면 지도가 그 묶음으로 이동")
+            for x in info:
+                on = x["k"] == st.session_state["demo_cl"]
+                cc = "#{:02X}{:02X}{:02X}".format(*CL_COL[x["k"] % 3])
+                with st.container(key=f"clcard_{x['k']}", border=True):
+                    st.markdown(
+                        f"<div class='rp-fig' style='margin:0'><b style='color:{cc}'>{'▸ ' if on else ''}권역 {x['k'] + 1}</b>"
+                        f" · {x['dong']}<br/>신규 {len(x['c'])}구간 {x['new_m']:,.0f} m · 권역 안 현행 열선 "
+                        f"{x['old_m']:,.0f} m<br/>기대 미끄러짐 +{x['ef']:,.1f}건 · 경계 {x['b0']} → {x['b1']}</div>",
+                        unsafe_allow_html=True)
+                    if st.button("보기", key=f"clbtn_{x['k']}"):
+                        st.session_state["demo_cl"] = x["k"]
+                        st.rerun()
+        _fig(7, f"권역 {it['k'] + 1} 확대 (반경 약 {it['rad']:,.0f} m) · 카드를 누르면 지도가 그 권역으로 이동",
+             info="경계 a → b: 권역 안에 하류가 있는 경계쌍 수, 추가 설치 전 → 후")
     if new:
         nd = pd.DataFrame([{
             "행정동": G.nodes[n].get("dong"), "구간": str(G.nodes[n].get("link_id") or n),
@@ -1583,7 +1673,7 @@ st.markdown("##### 예산별 효과")
 picks = tuple(float(summ.at[b, "하한δ"]) for b in budgets)
 cv = _budget_curve(tuple(float(b) for b in budgets), picks)
 cdom = ["경사 기준", "통행량 기준", "위험×통행량 (δ=0)", "제안 (δ 하한)"]
-crng = ["#C9952B", "#2E7D6B", "#7A4FB5", "#E0674A"]
+crng = [COL_SLOPE, COL_FLOW, COL_EF, COL_SEL]
 cdash = {"경사 기준": [5, 3], "통행량 기준": [5, 3], "위험×통행량 (δ=0)": [1, 0], "제안 (δ 하한)": [1, 0]}
 pts = pd.DataFrame([
     {"예산": cur["spent_won"] / 1e8, "경사위험 방지": cur["benefit"], "위험경계": cur["boundary"], "점": "현행"},
@@ -1603,7 +1693,7 @@ for col, f in zip(cb, ["경사위험 방지", "위험경계"]):
                         legend=alt.Legend(orient="top", title=None, columns=4, labelLimit=0, symbolType="stroke", symbolStrokeWidth=3)),
         tooltip=["기준", alt.Tooltip("예산:Q", format=".2f"), alt.Tooltip(f"{f}:Q", format=",.1f")])
     rule = alt.Chart(pd.DataFrame({"예산": [cur["spent_won"] / 1e8]})).mark_rule(
-        strokeDash=[4, 3], color="#1F6FEB").encode(x="예산:Q")
+        strokeDash=[4, 3], color=COL_HEAT).encode(x="예산:Q")
     pp = alt.Chart(pts).mark_point(filled=False, size=70, strokeWidth=2, color=INK).encode(x="예산:Q", y=f"{f}:Q",
                                                                           tooltip=["점", f"{f}:Q"])
     pt = alt.Chart(pts).mark_text(dy=-12, fontSize=11, fontWeight="bold", color=INK).encode(
