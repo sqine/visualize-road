@@ -42,7 +42,7 @@ METRICS = {
     "편익손실%": "편익 손실 (%)",
     "감소%_하류통행": "하류 전이위험 감소 (%)",
     "감소%_경계통행": "하류 전이위험 감소 (%, 경계 통행 기준)",
-    "경사위험방지": "경사위험 방지 (건)",
+    "경사위험방지": "경사위험 방지",
     "위험경계": "위험경계 (곳)",
     "전이위험_하류통행": "하류 전이위험",
     "전이위험_경계통행": "하류 전이위험 (경계 통행 기준)",
@@ -103,7 +103,7 @@ def fronts(df: pd.DataFrame, summary: pd.DataFrame, ycol: str = "전이위험_�
     color = alt.Color("예산억:Q", scale=alt.Scale(scheme={"name": SEQ, "extent": [0.35, 1]}),
                       legend=alt.Legend(title="예산 (억)", format=",.1f"))
     base = alt.Chart(d).encode(
-        x=alt.X("경사위험방지:Q", title="경사위험 방지 (건) →", scale=alt.Scale(zero=False)),
+        x=alt.X("경사위험방지:Q", title="경사위험 방지 →", scale=alt.Scale(zero=False)),
         y=alt.Y(f"{ycol}:Q", title=METRICS.get(ycol, ycol) + " ↓"),
         detail="예산억:Q", order="δ:Q")
     lines = base.mark_line(strokeWidth=2).encode(color=color)
@@ -123,23 +123,37 @@ def band(summary: pd.DataFrame, cur_budget_eok: float | None = None, height: int
     """예산별 권장 δ 범위: 하한(전환점) ~ 상한(편익 5% 손실 이내 최대 δ)."""
     s = summary.dropna(subset=["하한δ"]).copy()
     s["상한표시"] = s["상한δ"].fillna(s["하한δ"])
-    x = alt.X("예산억:Q", title="예산 (억)")
-    area = alt.Chart(s).mark_area(opacity=0.22, color=ACCENT).encode(
-        x=x, y=alt.Y("하한δ:Q", title="δ"), y2="상한표시:Q")
-    up = alt.Chart(s).mark_line(color=MUTED, strokeDash=[4, 3], strokeWidth=2).encode(
-        x=x, y="상한표시:Q")
-    lo = alt.Chart(s).mark_line(color=KNEE, strokeWidth=2).encode(x=x, y="하한δ:Q")
+    ok = s["하한δ"] <= s["상한표시"]
+    s["권장lo"] = s["하한δ"].where(ok); s["권장hi"] = s["상한표시"].where(ok)
+    s["불lo"] = s["상한표시"].where(~ok); s["불hi"] = s["하한δ"].where(~ok)
+    x = alt.X("예산억:Q", title="예산 (억 원)")
+    AREA = ["권장 범위 (하한 ≤ δ ≤ 상한)", "범위 불성립 (하한 > 상한)"]
+    afill = alt.Color("구간:N", scale=alt.Scale(domain=AREA, range=[ACCENT, MUTED]),
+                      legend=alt.Legend(orient="top", title=None, direction="vertical", labelLimit=0))
+    area = alt.layer(
+        alt.Chart(s).transform_calculate(구간=f"'{AREA[0]}'").mark_area(opacity=0.22).encode(
+            x=x, y=alt.Y("권장lo:Q", title="δ"), y2="권장hi:Q", color=afill),
+        alt.Chart(s).transform_calculate(구간=f"'{AREA[1]}'").mark_area(opacity=0.14).encode(
+            x=x, y="불lo:Q", y2="불hi:Q", color=afill))
+    LINE = ["δ 하한 (파레토 전환점)", "δ 상한 (편익 손실 5% 이내 최대)"]
+    ll = s.melt(id_vars=["예산억"], value_vars=["하한δ", "상한표시"], var_name="k", value_name="δ값")
+    ll["선"] = ll["k"].map({"하한δ": LINE[0], "상한표시": LINE[1]})
+    lines = alt.Chart(ll).mark_line(strokeWidth=2).encode(
+        x=x, y="δ값:Q",
+        color=alt.Color("선:N", scale=alt.Scale(domain=LINE, range=[KNEE, MUTED]),
+                        legend=alt.Legend(orient="top", title=None, direction="vertical", labelLimit=0)),
+        strokeDash=alt.StrokeDash("선:N", scale=alt.Scale(domain=LINE, range=[[1, 0], [4, 3]]), legend=None))
     pts = alt.Chart(s).mark_point(color=KNEE, filled=True, size=50).encode(
         x=x, y="하한δ:Q",
-        tooltip=[alt.Tooltip("예산억:Q", format=",.2f"), alt.Tooltip("하한δ:Q", title="하한 δ(전환점)", format="~g"),
-                 alt.Tooltip("상한δ:Q", title="상한 δ(5%)", format="~g"),
-                 alt.Tooltip("전환점_편익손실%:Q", title="전환점 편익손실%", format=".1f"),
-                 alt.Tooltip("전환점_감소%:Q", title="전환점 전이위험 감소%", format=".1f")])
-    layers = [area, up, lo, pts]
+        tooltip=[alt.Tooltip("예산억:Q", title="예산 (억 원)", format=",.2f"), alt.Tooltip("하한δ:Q", title="δ 하한 (전환점)", format="~g"),
+                 alt.Tooltip("상한δ:Q", title="δ 상한 (편익 손실 5%)", format="~g"),
+                 alt.Tooltip("전환점_편익손실%:Q", title="전환점 편익 손실 (%)", format=".1f"),
+                 alt.Tooltip("전환점_감소%:Q", title="전환점 전이위험 감소 (%)", format=".1f")])
+    layers = [area, lines, pts]
     if cur_budget_eok:
         layers.append(alt.Chart(pd.DataFrame({"x": [cur_budget_eok]})).mark_rule(
             color=INK, strokeDash=[2, 2]).encode(x="x:Q"))
-    return alt.layer(*layers).properties(height=height)
+    return alt.layer(*layers).resolve_scale(color="independent").properties(height=height)
 
 
 def report_html(df: pd.DataFrame, summary: pd.DataFrame, meta: dict) -> str:

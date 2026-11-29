@@ -136,6 +136,7 @@ CSS = """
 .stImage img, [data-testid="stImage"] img, [data-testid="stImageContainer"] img {aspect-ratio:1.6/1; object-fit:cover;
   background:linear-gradient(90deg,#EEF1F5 25%,#F7F8FA 37%,#EEF1F5 63%); background-size:400% 100%;
   animation:sk 1.3s ease infinite;}
+#vg-tooltip-element table tr td.key, #vg-tooltip-element td.key {text-align:left !important;}
 [class*="st-key-demo_dongpop_"] > div > button, [class*="st-key-demo_dongpop_"] button[data-testid] {justify-content:space-between; padding-left:0.75rem;}
 [class*="st-key-demo_dongpop_"] button [data-testid="stMarkdownContainer"] {text-align:left; flex:1;}
 [class*="st-key-rec_"] button {justify-content:flex-start; text-align:left; padding:0.45rem 0.8rem;}
@@ -490,13 +491,13 @@ def _boundary_layers(G, pairs, lid) -> list[pdk.Layer]:
                       get_angle="angle", get_size=20, size_units='"pixels"', pickable=True)]
 
 
-def _deck(G, outline, layers, height=430, zoom=None, center=None) -> pdk.Deck:
+def _deck(G, outline, layers, height=430, zoom=None, center=None, zoom_off=0.0) -> pdk.Deck:
     """outline: 강조할 지역 경계 링 목록. zoom 을 주지 않으면 지역 크기에 맞춘다."""
     la = np.array([G.nodes[n]["lat"] for n in G.nodes()]); lo = np.array([G.nodes[n]["lon"] for n in G.nodes()])
     lat, lon = (float(np.median(la)), float(np.median(lo))) if center is None else center
     if zoom is None:
         span = max(np.ptp(la), np.ptp(lo) * math.cos(math.radians(lat)), 0.004)
-        zoom = float(np.clip(8.6 + math.log2(1 / span), 10.5, 15.5))
+        zoom = float(np.clip(8.6 + math.log2(1 / span), 10.5, 15.5)) + zoom_off
     dl = [{"polygon": [list(map(float, p)) for p in r]} for r in outline]
     layers = [pdk.Layer("PolygonLayer", dl, id="dong", get_polygon="polygon", filled=False,
                         stroked=True, get_line_color=C_DONG, line_width_min_pixels=1.5)] + layers
@@ -570,6 +571,82 @@ def _tip(info: str | None) -> str:
         return ""
     import html as _h
     return f"<span class='ip' tabindex='0'>ⓘ<span class='ip-box'>{_h.escape(info)}</span></span>"
+
+
+def _full_install_html(d: dict, height: int = 430) -> None:
+    """위험군 전면 설치 — 차트(좌)·단가/예산(우상)·수치(우하)를 한 HTML로. 입력 변화에 즉시 반응."""
+    import json as _json
+    import streamlit.components.v1 as _cv1
+    html_ = """
+<style>
+*{box-sizing:border-box;font-family:"Source Sans Pro","Source Sans 3",-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+body{margin:0;color:#2B3348}
+.w{display:flex;gap:2.2rem}.l{flex:1.6;min-width:0}.r{flex:1;min-width:0;padding-tp:4px}
+.lab{font-size:14px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.q{display:inline-block;width:16px;height:16px;border:1.3px solid #8A93A3;border-radius:50%;font-size:11px;line-height:13px;text-align:center;color:#6B7486;cursor:help;position:relative}
+.q:hover .qb{display:block}.qb{display:none;position:absolute;right:0;tp:20px;width:240px;background:#2B3348;color:#fff;font-size:12px;line-height:1.45;padding:7px 9px;border-radius:6px;text-align:left;z-index:5}
+.num{display:flex;border:1px solid #E1E5EB;border-radius:8px;background:#F0F2F6;height:40px;overflow:hidden}
+.num input{flex:1;border:0;background:transparent;font-size:15px;padding:0 12px;color:#2B3348;outline:none;min-width:0}
+.num button{width:38px;border:0;background:transparent;font-size:18px;color:#2B3348;cursor:pointer}.num button:hover{background:#E6E9EF}
+.sv{text-align:right;color:#C23B22;font-size:13px;height:16px;position:relative}
+input[type=range]{width:100%;accent-color:#C23B22;margin:2px 0 0}
+.cap{font-size:13px;color:#8A93A3;margin:8px 0 18px}
+.m{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.mt{font-size:14px;margin-bottom:2px}.mv{font-size:34px;line-height:1.25;font-weight:400}
+.mn{display:inline-block;font-size:13px;background:#F0F2F6;color:#5B6576;border-radius:6px;padding:1px 7px;margin-tp:4px}
+.lg{display:flex;gap:16px;font-size:12px;margin:2px 0 4px 40px}.lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+svg text{font-size:11px;fill:#5B6576}
+</style>
+<div class=w><div class=l><div class=lg id=lg></div><svg id=c width=100% height=400></svg></div>
+<div class=r>
+ <div class=lab>설치 단가 (m당 만 원)<span class=q>?<span class=qb id=uh></span></span></div>
+ <div class=num><input id=u type=number min=10 max=1000 step=5><button id=um>−</button><button id=up>+</button></div>
+ <div class=lab style="margin-tp:16px">예산 (억 원)</div>
+ <div class=sv id=bv></div><input id=b type=range>
+ <div class=cap id=cap></div>
+ <div class=m>
+  <div><div class=mt>추가 설치 길이</div><div class=mv id=m1></div><span class=mn id=n1></span></div>
+  <div><div class=mt>위험군 커버리지</div><div class=mv id=m2></div><span class=mn id=n2></span></div>
+  <div style="grid-column:1/3"><div class=mt>연간 전기료 (추정)</div><div class=mv id=m3></div><span class=mn>현행 + 추가 · 1.7 km당 4천만 원</span></div>
+ </div></div></div>
+<script>
+const D=__DATA__;const $=i=>document.getElementById(i);
+const f2=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const f1=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const C1='#1F6FEB',C2='#B4401F';
+$('uh').textContent=D.unit_help;$('u').value=D.unit0;
+function interp(x,xs,ys){if(x<=xs[0])return ys[0];for(let i=1;i<xs.length;i++){if(x<=xs[i]){const t=(x-xs[i-1])/((xs[i]-xs[i-1])||1);return ys[i-1]+t*(ys[i]-ys[i-1]);}}return ys[ys.length-1];}
+const cov=(b,u)=>100*(D.heat_m+Math.min(b*1e8/(u*1e4),D.un_m))/(D.st_m||1);
+const efp=(b,u)=>100*(D.ef_h+interp(b*1e8/(u*1e4),D.cl,D.ce))/(D.ef_all||1);
+$('lg').innerHTML=`<span><i style="background:${C1}"></i>위험군 커버리지</span>`+(D.has_ef?`<span><i style="background:${C2}"></i>기대 미끄러짐 방지 (효율 순 설치)</span>`:'');
+let tp=1;
+function setRange(keep){const u=+$('u').value||D.unit0;const full=D.un_m*u*1e4/1e8;tp=Math.max(1,Math.ceil(full));
+ const r=$('b');const old=+r.value;r.min=0;r.max=tp;r.step=tp<=200?0.5:1;
+ r.value=(keep&&old<=tp)?old:tp;$('cap').textContent=`위험군 미설치 ${f2(D.un_m/1000)} km의 전면 설치 소요 예산 ${f2(full)}억`;}
+function draw(){const u=+$('u').value||D.unit0,b=+$('b').value;const svg=$('c');const W=svg.clientWidth||700,H=400;
+ const L=44,R=48,T=28,B=40,iw=W-L-R,ih=H-T-B;const X=v=>L+v/tp*iw,Y=v=>T+(1-v/100)*ih;let s='';
+ for(let g=0;g<=100;g+=20){s+=`<line x1=${L} x2=${L+iw} y1=${Y(g)} y2=${Y(g)} stroke="#EEF1F5"/><text x=${L-8} y=${Y(g)+4} text-anchor=end>${g}</text>`;}
+ const stp=[1,2,5,10,20,25,50,100,200].find(v=>tp/v<=10)||500;
+ for(let v=0;v<=tp+1e-9;v+=stp){s+=`<text x=${X(v)} y=${T+ih+16} text-anchor=middle>${v}</text>`;}
+ s+=`<line x1=${L} x2=${L+iw} y1=${T+ih} y2=${T+ih} stroke="#8A93A3"/>`;
+ s+=`<text x=${L+iw/2} y=${H-4} text-anchor=middle>예산 (억 원)</text><text transform="translate(12,${T+ih/2}) rotate(-90)" text-anchor=middle>위험군 대비 (%)</text>`;
+ const N=120;const line=(fn,c)=>{let d='';for(let i=0;i<=N;i++){const v=tp*i/N;d+=(i?'L':'M')+X(v).toFixed(1)+','+Y(fn(v,u)).toFixed(1);}return `<path d="${d}" fill=none stroke="${c}" stroke-width="2.2"/>`;};
+ s+=line(cov,C1);if(D.has_ef)s+=line(efp,C2);
+ s+=`<line x1=${X(b)} x2=${X(b)} y1=${T} y2=${T+ih} stroke="#8A93A3" stroke-dasharray="4 3"/>`;
+ const pts=[[cov(b,u),C1]];if(D.has_ef)pts.push([efp(b,u),C2]);
+ pts.forEach(([v,c],k)=>{const near=pts.length>1&&Math.abs(pts[0][0]-pts[1][0])<6;const hiK=pts.length>1&&pts[1][0]>=pts[0][0]?1:0;const dy=near?(k===hiK?-10:16):-8;const right=X(b)>L+iw-60;
+  s+=`<circle cx=${X(b)} cy=${Y(v)} r=5.5 fill="${c}"/><text x=${X(b)+(right?-8:8)} y=${Y(v)+dy} text-anchor=${right?'end':'start'} style="font-weight:700;fill:#2B3348;font-size:12px">${f1(v)}%</text>`;});
+ svg.innerHTML=s;
+ const add=Math.min(b*1e8/(u*1e4),D.un_m);
+ $('bv').textContent=f2(b);$('m1').textContent=f2(add/1000)+' km';$('n1').textContent=D.cur_m?`현행 열선의 ${f1(add/D.cur_m)}배`:'';
+ $('m2').textContent=f1(cov(b,u))+'%';$('n2').textContent='현행 '+f1(cov(0,u))+'%';
+ $('m3').textContent=f2((D.cur_m+add)/1700*0.4)+'억';}
+$('b').addEventListener('input',draw);$('u').addEventListener('input',()=>{setRange(true);draw();});
+$('um').onclick=()=>{$('u').value=Math.max(10,(+$('u').value||D.unit0)-5);setRange(true);draw();};
+$('up').onclick=()=>{$('u').value=Math.min(1000,(+$('u').value||D.unit0)+5);setRange(true);draw();};
+window.addEventListener('resize',draw);setRange(false);draw();
+</script>"""
+    _cv1.html(html_.replace("__DATA__", _json.dumps(d, ensure_ascii=False)), height=height)
 
 
 def _fig(n, text, info=None):
@@ -1116,18 +1193,22 @@ if phase == PHASES[1]:
                   radius_units='"pixels"', radius_max_pixels=2.5, get_fill_color=C_BND + [190],
                   stroked=False, pickable=True),
     ]
-    sview = pdk.ViewState(latitude=37.5636, longitude=126.9869, zoom=10.35, min_zoom=9.5, max_zoom=16)
+    sview = pdk.ViewState(latitude=37.5636, longitude=126.9869, zoom=9.55, min_zoom=8.8, max_zoom=16)
+    MAP_H = 500
+    mc1, mc2 = st.columns(2, gap="medium")              # 그림 1·2 한 줄
     tip = {"html": "<b>{title}</b><br/>{body}", "style": {"fontSize": "12px"}}
     if basemap.is_offline(st.session_state):
         sdeck = pdk.Deck(layers=basemap.offline_layers(labels=False) + seoul_layers, initial_view_state=sview,
-                         map_provider=None, map_style=None, tooltip=tip, height=520)
+                         map_provider=None, map_style=None, tooltip=tip, height=MAP_H)
     else:
         sdeck = pdk.Deck(layers=seoul_layers, initial_view_state=sview, map_provider="carto",
-                         map_style=pdk.map_styles.CARTO_LIGHT, tooltip=tip, height=520)
-    st.pydeck_chart(sdeck, use_container_width=True, height=520)
-    _fig(1, f"서울 전역 · 파란 선: 현행 열선 · 남색 점: 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍) · "
-            "주황 영역: 대상 지역", info="도로링크: 서울시 TBGIS 180,460개 · 도로유형: OpenStreetMap 매칭\n"
-                                     "열선: 서울 열린데이터광장(2026.5) · 경사: 1:1,000 수치지형도")
+                         map_style=pdk.map_styles.CARTO_LIGHT, tooltip=tip, height=MAP_H)
+    with mc1:
+        st.pydeck_chart(sdeck, use_container_width=True, height=MAP_H)
+        _fig(1, f"서울 전역 · 경계쌍 하류 {sv['n_down']:,}곳(경계쌍 {sv['n_bnd']:,}쌍)",
+             info="파란 선: 현행 열선 · 남색 점: 경계쌍 하류 · 주황 영역: 대상 지역\n"
+                  "도로링크: 서울시 TBGIS 180,460개 · 도로유형: OpenStreetMap 매칭\n"
+                  "열선: 서울 열린데이터광장(2026.5) · 경사: 1:1,000 수치지형도")
 
     risk_of = dict(zip(rt.link_id, rt.risk))
     _rk = lambda n: risk_of.get(str(Gr.nodes[n].get("link_id") or n))  # noqa: E731
@@ -1144,27 +1225,29 @@ if phase == PHASES[1]:
         layers.insert(2, pdk.Layer("ScatterplotLayer", ic_rows, id="icing", get_position="p", get_radius=7,
                                    radius_units='"pixels"', filled=False, stroked=True,
                                    get_line_color=[0, 150, 170, 230], line_width_min_pixels=2, pickable=True))
-    try:
-        ev = st.pydeck_chart(_deck(Gr, out_r, layers, 480), use_container_width=True, height=480,
-                             on_select="rerun", selection_mode="single-object", key="cur_map")
-    except TypeError:   # 구버전 Streamlit — 클릭 선택 없음
-        ev = None
-        st.pydeck_chart(_deck(Gr, out_r, layers, 480), use_container_width=True, height=480)
-    _fig(2, f"{rlabel} · 골목길: 낙상 확률, 어두울수록 높음 · 파란 점선: 현행 열선 · "
-            "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향",
-         info="낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 반경 50 m 이내 링크에 매칭\n"
-              "사진: 카카오맵 로드뷰 캡처")
+    with mc2:
+        try:
+            ev = st.pydeck_chart(_deck(Gr, out_r, layers, MAP_H, zoom_off=-1.0), use_container_width=True, height=MAP_H,
+                                 on_select="rerun", selection_mode="single-object", key="cur_map")
+        except TypeError:   # 구버전 Streamlit — 클릭 선택 없음
+            ev = None
+            st.pydeck_chart(_deck(Gr, out_r, layers, MAP_H, zoom_off=-1.0), use_container_width=True, height=MAP_H)
+        _fig(2, f"{rlabel} · 골목길 낙상 확률과 현행 열선",
+             info="골목길 색: 낙상 확률(어두울수록 높음) · 파란 점선: 현행 열선\n"
+                  "청록 고리: 결빙취약구간 · 남색 원: 경계쌍 하류, 삼각형 = 흐름 방향\n"
+                  + ("남색 원: 마우스 오버 시 현장 사진, 클릭 시 사진·수치 상세 표시\n" if rpreset
+                     else "남색 원: 클릭 시 수치·로드뷰 바로가기 표시\n")
+                  + "낙상 확률: WinterLab MAA 경험분포 P(MAA < 경사도)\n"
+                  "결빙취약구간: 행정안전부 상습 결빙구간(2025.11), 반경 50 m 이내 링크에 매칭 · 사진: 카카오맵 로드뷰 캡처")
 
-    sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
-    if sel:
-        o = sel[0]
-        if st.session_state.get("_shown_bnd") != o["lid"]:    # 같은 원을 다시 그릴 때마다 열리지 않게
-            st.session_state["_shown_bnd"] = o["lid"]
-            _boundary_popup(o)
-    else:
-        st.session_state.pop("_shown_bnd", None)
-        st.caption("남색 원: 마우스 오버 시 현장 사진, 클릭 시 사진·수치 상세 표시."
-                   if rpreset else "남색 원: 클릭 시 수치·로드뷰 바로가기 표시.")
+        sel = ev.selection.get("objects", {}).get("cur-p", []) if ev is not None and hasattr(ev, "selection") else []
+        if sel:
+            o = sel[0]
+            if st.session_state.get("_shown_bnd") != o["lid"]:    # 같은 원을 다시 그릴 때마다 열리지 않게
+                st.session_state["_shown_bnd"] = o["lid"]
+                _boundary_popup(o)
+        else:
+            st.session_state.pop("_shown_bnd", None)
 
     k = st.columns(4)
     _metric(k[0], "하류 방치 비율", f"{fv(100*rate_, U_PCT)}",
@@ -1296,7 +1379,7 @@ if phase == PHASES[1]:
         for k_, it in enumerate(items, 1):
             th = _thumb(it["lid"])
             rows_p.append(dict(it, p=[it["lon"], it["lat"]], no=str(k_),
-                               title=f"{k_}. {it['dong']} · " + " · ".join(f"{a} {b}" for a, b, _ in it["facts"][:2]),
+                               title=f"{k_}. {it['dong']} · " + " · ".join((b if a == "가까운 편의시설" else f"{a} {b}") for a, b, _ in it["facts"][:2]),
                                body=it["facts"][-1][0] + " " + it["facts"][-1][1],
                                photo=th or _BLANK, pw=260 if th else 0))
         col_ = PROB_COLOR[pkey]
@@ -1336,7 +1419,7 @@ if phase == PHASES[1]:
                         a0, b0, n0 = it["facts"][0]
                         rest = " · ".join(f"{a} {b}" for a, b, _ in it["facts"][1:])
                         st.markdown(f"<div class='rp-fig' style='margin:0.1rem 0 0.9rem 0'><b>{k_+1}. {it['dong']}</b> · "
-                                    f"{a0} {b0}{(' (' + n0 + ')') if n0 else ''}<br/>{rest}</div>",
+                                    f"{'' if a0 == '가까운 편의시설' else a0 + ' '}{b0}{(' (' + n0 + ')') if n0 else ''}<br/>{rest}</div>",
                                     unsafe_allow_html=True)
                         if st.button("자세히", key=f"pbtn_{pkey}_{k_}"):
                             _boundary_popup(it)
@@ -1361,63 +1444,25 @@ if phase == PHASES[1]:
     cur_m = float(rg["length_m"]) or 1.0
     st_m = float(steep.length_m.sum()) or 1.0
     cov0 = float(steep[steep.heat].length_m.sum()) / st_m
-    @st.fragment
-    def _full_install():
-        """단가·예산을 바꿀 때 이 부분만 다시 그린다 (지도 등 페이지 전체를 다시 그리지 않음)."""
-        c4 = st.columns([1.6, 1], gap="large")
-        chart_slot = c4[0].empty()                       # 좌측: 차트 (값이 정해진 뒤 그린다)
-        with c4[1]:                                      # 우측 위: 단가·예산
-            unit = st.number_input("설치 단가 (m당 만 원)", min_value=10, max_value=1000, step=5,
-                                   value=int(round(R.M.COST_PER_M / 1e4)), key="demo_unit",
-                                   help=f"기본값 {fv(R.M.COST_PER_M/1e4, U_MANWON)}(1.7 km 15억). 최근 사업 단가 m당 약 "
-                                        f"{fv(UNIT_HIGH_WON/1e4, U_MANWON)}(1.3 km 16억)")
-            full = un_m * unit * 1e4 / 1e8
-            top = max(1.0, float(np.ceil(full)))
-            bud = st.slider("예산 (억 원)", min_value=0.0, max_value=top, value=top, step=max(0.5, round(top / 100, 1)),
-                            key=f"demo_full_bud_{int(top)}")
-            st.caption(f"위험군 미설치 {fv(un_m/1000, U_KM)}의 전면 설치 소요 예산 {fv(full, U_EOK)}")
-        add_m = min(bud * 1e8 / (unit * 1e4), un_m)
-        cov1 = (float(steep[steep.heat].length_m.sum()) + add_m) / st_m
-        with c4[1]:                                      # 우측 아래: 수치
-            k3 = st.columns(2)
-            _metric(k3[0], "추가 설치 길이", f"{fv(add_m/1000, U_KM)}",
-                    f"현행 열선의 {fv(add_m/cur_m, U_X)}" if rg["length_m"] else None)
-            _metric(k3[1], "위험군 커버리지", f"{fv(100*cov1, U_PCT)}", f"현행 {fv(100*cov0, U_PCT)}")
-            _metric(st, "연간 전기료 (추정)", f"{fv((rg['length_m'] + add_m) / 1700 * 0.4, U_EOK)}",
-                    "현행 + 추가 · 1.7 km당 4천만 원")
-        with chart_slot.container():
-            # 예산별 곡선 — 위험군 커버리지(연장 기준)와, 유동인구가 있으면 기대 미끄러짐 방지 비율(효율 순 설치)
-            heat_m = float(steep[steep.heat].length_m.sum())
-            bs = np.linspace(0, top, 61)
-            rows_l = [{"예산": b_, "지표": "위험군 커버리지", "%": 100 * (heat_m + min(b_ * 1e8 / (unit * 1e4), un_m)) / st_m}
-                      for b_ in bs]
-            sel_p = [{"예산": bud, "지표": "위험군 커버리지", "%": 100 * cov1}]
-            if un.flow.notna().any():
-                u2 = un.assign(ef=un.risk.fillna(0) * un.flow.fillna(0))
-                u2 = u2.assign(eff=u2.ef / u2.length_m.clip(lower=1)).sort_values("eff", ascending=False)
-                cl = u2.length_m.cumsum().to_numpy(); ce = u2.ef.cumsum().to_numpy()
-                ef_all = float((steep.risk.fillna(0) * steep.flow.fillna(0)).sum()) or 1.0
-                ef_h = float((steep[steep.heat].risk.fillna(0) * steep[steep.heat].flow.fillna(0)).sum())
-                f_ = lambda b_: 100 * (ef_h + float(np.interp(b_ * 1e8 / (unit * 1e4), np.r_[0, cl], np.r_[0, ce]))) / ef_all  # noqa: E731
-                rows_l += [{"예산": b_, "지표": "기대 미끄러짐 방지 (효율 순 설치)", "%": f_(b_)} for b_ in bs]
-                sel_p.append({"예산": bud, "지표": "기대 미끄러짐 방지 (효율 순 설치)", "%": f_(bud)})
-            ld, sp = pd.DataFrame(rows_l), pd.DataFrame(sel_p)
-            sp["txt"] = sp["%"].map(lambda v: f"{fv(v, U_PCT)}")
-            cdom_ = ["위험군 커버리지", "기대 미끄러짐 방지 (효율 순 설치)"]
-            ccol = alt.Color("지표:N", scale=alt.Scale(domain=cdom_, range=["#1F6FEB", "#B4401F"]),
-                             legend=alt.Legend(orient="top", title=None, labelLimit=0))
-            lc = (alt.Chart(ld).mark_line(strokeWidth=2.2).encode(
-                      x=alt.X("예산:Q", title="예산 (억 원)", scale=alt.Scale(domain=[0, top], nice=False)),
-                      y=alt.Y("%:Q", title="위험군 대비 (%)",
-                                                                   scale=alt.Scale(domain=[0, 100])),
-                      color=ccol, tooltip=["지표", alt.Tooltip("예산:Q", title="예산 (억)", format=d3(U_EOK)), alt.Tooltip("%:Q", title="위험군 대비 (%)", format=".1f")])
-                  + alt.Chart(pd.DataFrame({"예산": [bud]})).mark_rule(strokeDash=[4, 3], color="#8A93A3").encode(x="예산:Q")
-                  + alt.Chart(sp).mark_point(filled=True, size=90).encode(x="예산:Q", y="%:Q", color=ccol)
-                  + alt.Chart(sp).mark_text(align="left", dx=8, dy=-8, fontSize=12, fontWeight="bold", color=INK)
-                  .encode(x="예산:Q", y="%:Q", text="txt:N"))
-            st.altair_chart(lc.properties(height=380), use_container_width=True)
-
-    _full_install()
+    # 4절은 브라우저 안에서만 계산·렌더 — 단가·예산을 바꿔도 서버 왕복 없이 즉시 반응
+    heat_m = float(steep[steep.heat].length_m.sum())
+    has_ef = bool(un.flow.notna().any())
+    cl_, ce_, ef_all, ef_h = [], [], 1.0, 0.0
+    if has_ef:
+        u2 = un.assign(ef=un.risk.fillna(0) * un.flow.fillna(0))
+        u2 = u2.assign(eff=u2.ef / u2.length_m.clip(lower=1)).sort_values("eff", ascending=False)
+        cl = np.r_[0, u2.length_m.cumsum().to_numpy()]; ce = np.r_[0, u2.ef.cumsum().to_numpy()]
+        if len(cl) > 400:                                # 곡선 모양만 필요 — 점 수를 줄인다
+            idx = np.unique(np.r_[np.linspace(0, len(cl) - 1, 400).astype(int), len(cl) - 1])
+            cl, ce = cl[idx], ce[idx]
+        cl_, ce_ = [round(float(v), 1) for v in cl], [round(float(v), 3) for v in ce]
+        ef_all = float((steep.risk.fillna(0) * steep.flow.fillna(0)).sum()) or 1.0
+        ef_h = float((steep[steep.heat].risk.fillna(0) * steep[steep.heat].flow.fillna(0)).sum())
+    _full_install_html(dict(un_m=un_m, heat_m=heat_m, st_m=st_m, cur_m=float(rg["length_m"] or 0),
+                            unit0=int(round(R.M.COST_PER_M / 1e4)), has_ef=has_ef, cl=cl_, ce=ce_,
+                            ef_all=ef_all, ef_h=ef_h,
+                            unit_help=f"기본값 {fv(R.M.COST_PER_M/1e4, U_MANWON)}(1.7 km 15억). 최근 사업 단가 m당 약 "
+                                      f"{fv(UNIT_HIGH_WON/1e4, U_MANWON)}(1.3 km 16억)"))
     _tbl(1, "예산은 위험군 미설치 구간 길이에 단가를 곱해 환산 · 기대 미끄러짐 방지는 (확률 × 유동인구) ÷ 길이가 큰 순으로 설치",
          info="단가 기본값: 발표자료·은평시민신문(2023) 1.7 km 15억 원(3 m 1개 차로)\n"
               "참고: 용산구 2026년 사업 1.3 km 16억 원(서울신문)\n전기료: 1.7 km당 연 4천만 원(은평시민신문 2023)")
@@ -1586,7 +1631,7 @@ def _scenario_section(num: int, fnum: int = 11):
     names = [n for n, _, _ in cols]
     long_ = pd.DataFrame([{"시나리오": n, "지표": lab, "값": val}
                           for n, _, v in cols
-                          for lab, val in (("경사위험 방지 (건)", v["ben"]), ("위험경계 (곳)", v["bnd"]),
+                          for lab, val in (("경사위험 방지", v["ben"]), ("위험경계 (곳)", v["bnd"]),
                                            ("하류 전이위험", v["exp"]))])
     # 2차원 — 가로: 경사위험 방지(클수록 좋음), 세로: 하류 전이위험(작을수록 좋음), 배경: 전수 탐색의 모든 해
     sp_ = pd.DataFrame([{"시나리오": n, "부제": sb, "경사위험 방지": v["ben"], "하류 전이위험": v["exp"],
@@ -1639,7 +1684,7 @@ def _scenario_section(num: int, fnum: int = 11):
         "하류 전이위험: 남은 경계쌍마다 하류 유동인구 × 하류 낙상 확률의 합(발표 표 기준)") + "</div>",
         unsafe_allow_html=True)
     # 지표마다 얇은 한 줄 — 같은 축 위에 현행·S1·S2 점 (세 줄을 위아래로)
-    for lab, fmt, better in [("경사위험 방지 (건)", ",.0f", "클수록 우수"), ("위험경계 (곳)", ",.0f", "작을수록 우수"),
+    for lab, fmt, better in [("경사위험 방지", ",.0f", "클수록 우수"), ("위험경계 (곳)", ",.0f", "작을수록 우수"),
                              ("하류 전이위험", ",.0f", "작을수록 우수")]:
         d_ = long_s[long_s["지표"] == lab].copy().sort_values("값")
         d_["v"] = d_["값"].map(lambda v: f"{v:{fmt}}")
@@ -1718,16 +1763,19 @@ if omode == MODES[0]:
         st.markdown("<div class='rp-fig' style='margin:0.2rem 0 0.1rem 0'>추천안 " + _tip(
             "편익 우선: 위험경계를 현행 이하로 유지하는 범위에서 경사위험 방지가 최대인 δ\n"
             "경계 감소 우선: 위험경계를 최소화하는 δ(경사위험 방지 일부 감소)\n"
-            "대규모: 현행 열선 예산과 동일한 금액을 추가 투입") + "</div>", unsafe_allow_html=True)
-        cut_ = st.toggle("경계 감소 우선", key="demo_rec_cut",
-                         help="해제 시 편익 우선(위험경계 현행 이하 유지), 설정 시 위험경계 최소화")
-        for nm_, b_, d_ in REC_SETS[bool(cut_)]:
-            r_ = _addition(float(b_), float(d_))
-            on_ = abs(B_add - b_) < 1e6 and d_add == d_
-            st.button(f"**{nm_}** · 추가 {fv(b_/1e8, U_EOK).replace('.00억', '억')} · δ {d_:g} · 경계 {r_['base']['boundary']} → {r_['total']['boundary']}",
-                      key=f"rec_{nm_}_{int(bool(cut_))}", on_click=_set_rec, args=(b_, d_), use_container_width=True,
-                      type="primary" if on_ else "secondary",
-                      help=f"경사위험 방지 {r_['total']['benefit']:,.0f} (현행 {r_['base']['benefit']:,.0f})")
+            "대규모: 현행 열선 예산과 동일한 금액을 추가 투입\n선택 시 위 예산·δ 슬라이더에 반영됨") + "</div>",
+            unsafe_allow_html=True)
+        for cut_, gname in ((False, "편익 우선"), (True, "경계 감소 우선")):
+            st.markdown(f"<div class='rp-fig' style='margin:0.35rem 0 0.15rem 0;font-weight:600'>{gname}</div>",
+                        unsafe_allow_html=True)
+            for nm_, b_, d_ in REC_SETS[cut_]:
+                r_ = _addition(float(b_), float(d_))
+                on_ = abs(B_add - b_) < 1e6 and d_add == d_
+                st.button(f"**{nm_}** · 추가 {fv(b_/1e8, U_EOK).replace('.00억', '억')} · δ {d_:g} · "
+                          f"경계 {r_['base']['boundary']} → {r_['total']['boundary']}",
+                          key=f"rec_{nm_}_{int(cut_)}", on_click=_set_rec, args=(b_, d_), use_container_width=True,
+                          type="primary" if on_ else "secondary",
+                          help=f"경사위험 방지 {r_['total']['benefit']:,.0f} (현행 {r_['base']['benefit']:,.0f})")
     ra = _addition(float(B_add), float(d_add))
     lut = {str(n): n for n in G.nodes()}
     new = {lut[k] for k in map(str, ra["new"]) if k in lut}
@@ -1965,11 +2013,19 @@ for col, f, fmt in zip(b, ["경사위험 방지", "위험경계"], [",.0f", "d"]
 _fig(9, "선정 기준별 경사위험 방지(좌측)와 위험경계(우측)")
 
 # ── 4. 민감도 분석 ───────────────────────────────────────────────────
-st.header("7. 민감도 분석", help="δ 하한: 예산선별 파레토 전환점(Kneedle) · δ 상한: 편익 손실 5% 이내 최대 δ · 하류 전이위험은 하류 유동인구 기준(발표 표와 동일)")
+st.header("7. 민감도 분석", help="δ 하한: 예산선별 파레토 전환점(Kneedle)  \nδ 상한: 편익 손실 5% 이내 최대 δ  \n"
+                              "탐색 δ: 0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 7, 10, 12 — 하한·상한은 이 격자값 중에서 결정되므로 "
+                              "두 값이 같은 격자점에 놓이면 권장 범위가 한 값으로 표시됨  \n하류 전이위험은 하류 유동인구 기준(발표 표와 동일)")
 lo, up = summ.at[B, "하한δ"], summ.at[B, "상한δ"]
+lo, up = (None if pd.isna(lo) else float(lo)), (None if pd.isna(up) else float(up))
 k4 = st.columns(4)
-_metric(k4[0], "δ 하한 (파레토 전환점)", f"{lo:g}", f"예산 {fv(B/1e8, U_EOK)}")
-_metric(k4[1], "δ 상한 (편익 5% 손실)", f"{up:g}", f"예산 {fv(B/1e8, U_EOK)}")
+_gB = gdf[gdf["_B"] == B].sort_values("δ")
+_nx = _gB[_gB["δ"] > (up if up is not None else -1)].head(1)          # 상한 바로 다음 δ — 5% 기준을 넘는 지점
+_rng = "-" if lo is None or up is None else (f"{lo:g}" if lo == up else (f"{lo:g} ~ {up:g}" if lo < up else "범위 없음"))
+_metric(k4[0], "권장 δ 범위", _rng,
+        f"하한 {lo:g} (전환점) · 상한 {up:g} (손실 5% 이내)" if lo is not None and up is not None else None)
+_metric(k4[1], "상한 초과 지점", "-" if _nx.empty else f"δ = {_nx['δ'].iloc[0]:g}",
+        None if _nx.empty else f"편익 손실 {fv(_nx['편익손실%'].iloc[0], U_PCT)} (5% 초과)")
 _metric(k4[2], f"편익 손실 (δ = {dv:g})", f"{fv(r1['편익손실%'], U_PCT)}", "δ = 0 대비")
 _metric(k4[3], f"하류 전이위험 감소 (δ = {dv:g})", f"{fv(r1['감소%_하류통행'], U_PCT)}", "δ = 0 대비")
 summ_df = R.grid_summary(gdf, "감소%_하류통행")
@@ -1979,7 +2035,7 @@ with s[0]:
 with s[1]:
     st.altair_chart(V.band(summ_df, cur["spent_won"] / 1e8, height=360), use_container_width=True)
 _fig(10, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 진한 테두리 = δ 하한 · 점선 = δ 상한 · 흰 점 = 선택 · "
-        "우측: 예산별 권장 δ 범위(실선 = 하한, 회색 점선 = 상한), 세로 점선 = 현행 투입액")
+        "우측: 예산별 권장 δ 범위, 세로 점선 = 현행 투입액")
 
 _scenario_section(8)
 _footer()
