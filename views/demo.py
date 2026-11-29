@@ -98,10 +98,10 @@ CSS = """
 .ds-rows td {color:#5B6576;}
 .ds-rows a {color:#5B6576; text-decoration:none; white-space:nowrap;}
 .ds-rows a:hover {color:#C23B22;}
-[data-testid="stMultiSelect"] span[data-tag] {background-color:#FFFFFF !important; color:#2E3A59 !important;
-              border:1px solid #C23B22 !important; border-radius:10px;}
-[data-testid="stMultiSelect"] span[data-tag] span {color:#2E3A59 !important;}
-[data-testid="stMultiSelect"] span[data-tag] svg {fill:#C23B22 !important; color:#C23B22 !important;}
+[data-testid="stMultiSelect"] span[data-tag] {background-color:#EEF1F5 !important; color:#5B6576 !important;
+              border:none !important; border-radius:10px;}
+[data-testid="stMultiSelect"] span[data-tag] span {color:#5B6576 !important;}
+[data-testid="stMultiSelect"] span[data-tag] svg {fill:#8A93A3 !important; color:#8A93A3 !important;}
 .dong-badge {display:inline-block; font-size:0.74rem; font-weight:500; color:#5B6576; background:#EEF1F5;
               border-radius:10px; padding:0.02rem 0.5rem; margin:0 0.2rem 0.1rem 0; letter-spacing:0;}
 .tr-box {margin:0.4rem 0 1.2rem 0; font-size:0.95rem;}
@@ -823,9 +823,10 @@ if phase == PHASES[0]:
                          get_line_color=[194, 59, 34, 255], line_width_min_pixels=2)]
         pts = np.array([p for r in out for p in r]) if out else np.array([[126.9869, 37.5636]])
         lo0, la0 = pts.min(0); lo1, la1 = pts.max(0)
-        span = max(la1 - la0, (lo1 - lo0) * math.cos(math.radians((la0 + la1) / 2)), 0.004)
+        # 지도 영역(세로가 조금 긴 직사각형)에 경계 전체가 여백을 두고 들어오도록
+        span = max((la1 - la0) * 0.85, (lo1 - lo0) * math.cos(math.radians((la0 + la1) / 2)), 0.004)
         view = pdk.ViewState(latitude=float((la0 + la1) / 2), longitude=float((lo0 + lo1) / 2),
-                             zoom=float(np.clip(8.4 + math.log2(1 / span), 9.5, 15)))
+                             zoom=float(np.clip(7.2 + math.log2(1 / span), 9.0, 15)))
         if basemap.is_offline(st.session_state):
             st.pydeck_chart(pdk.Deck(layers=basemap.offline_layers() + lay, initial_view_state=view,
                                      map_provider=None, map_style=None, height=440), use_container_width=True)
