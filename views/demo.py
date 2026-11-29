@@ -1338,6 +1338,62 @@ if gdf is None:
     st.stop()
 
 # ── 2. 최적 배치 ─────────────────────────────────────────────────────
+# ── 권역 — 선정 구간을 위치 기준 k개로 묶어 원으로 표시 (추가 설치 · 재배치 공용) ──────────────
+CL_COL = [[46, 58, 89], [46, 125, 107], [122, 79, 181], [201, 149, 43], [181, 71, 122], [92, 138, 46]]
+
+
+def _regions(G, geom, ctx, nodes, k=5) -> list[dict]:
+    """길이 가중 k-평균(결정적 초기값)으로 묶고, 기대 미끄러짐이 큰 순으로 정렬. 각 권역: 구간·중심·반경(m)."""
+    nl = sorted(nodes, key=str)
+    if not nl:
+        return []
+    xy = np.array([[G.nodes[n]["lon"] * math.cos(math.radians(G.nodes[n]["lat"])), G.nodes[n]["lat"]] for n in nl])
+    w = np.array([max(G.nodes[n].get("length_m") or 1.0, 1.0) for n in nl])
+    k = min(k, len(nl))
+    cen = [xy[int(np.argmax(w))]]
+    while len(cen) < k:
+        dmin = np.min([np.hypot(*(xy - c).T) for c in cen], axis=0)
+        cen.append(xy[int(np.argmax(dmin))])
+    cen = np.array(cen)
+    for _ in range(30):
+        lab = np.argmin([np.hypot(*(xy - c).T) for c in cen], axis=0)
+        cen = np.array([np.average(xy[lab == g], axis=0, weights=w[lab == g]) if (lab == g).any() else cen[g]
+                        for g in range(k)])
+    out = []
+    for g in range(k):
+        mem = {n for n, l_ in zip(nl, lab) if l_ == g}
+        if not mem:
+            continue
+        pts = [p_ for r in _paths(G, geom, mem, C_SEL, 1) for p_ in r["path"]]
+        lo_, la_ = float(np.mean([p_[0] for p_ in pts])), float(np.mean([p_[1] for p_ in pts]))
+        kx = 111_320 * math.cos(math.radians(la_))
+        dd = np.hypot((np.array([p_[0] for p_ in pts]) - lo_) * kx, (np.array([p_[1] for p_ in pts]) - la_) * 111_320)
+        rad = float(np.percentile(dd, 80)) + 30            # 바깥 몇 개는 원 밖에 두고 핵심 범위만 — 원이 겹치지 않게
+        out.append({"nodes": mem, "lon": lo_, "lat": la_, "rad": float(np.clip(rad, 90, 320)),
+                    "ef": sum(ctx.risk[n] * ctx.flow[n] for n in mem)})
+    out.sort(key=lambda r: -r["ef"])
+    return out
+
+
+def _in_region(G, reg, n) -> bool:
+    kx = 111_320 * math.cos(math.radians(reg["lat"]))
+    return math.hypot((G.nodes[n]["lon"] - reg["lon"]) * kx, (G.nodes[n]["lat"] - reg["lat"]) * 111_320) <= reg["rad"]
+
+
+def _region_layers(regs, labels, lid, strong=None) -> list:
+    strong = strong or [False] * len(regs)
+    rows = [{"p": [r["lon"], r["lat"]], "lp": [r["lon"], r["lat"] + r["rad"] / 111_320], "r": r["rad"],
+             "col": CL_COL[k_ % len(CL_COL)], "t": labels[k_], "w": 4.0 if strong[k_] else 1.8}
+            for k_, r in enumerate(regs)]
+    return [pdk.Layer("ScatterplotLayer", rows, id=f"{lid}-ring", get_position="p", get_radius="r",
+                      radius_units='"meters"', filled=False, stroked=True, get_line_color="col",
+                      get_line_width="w", line_width_units='"pixels"', pickable=False),
+            pdk.Layer("TextLayer", rows, id=f"{lid}-txt", get_position="lp", get_text="t", get_size=12,
+                      size_units='"pixels"', get_color="col", font_weight=700, get_pixel_offset=[0, -10],
+                      character_set='"auto"', font_family='"Apple SD Gothic Neo, Noto Sans KR, sans-serif"',
+                      font_settings={"sdf": True}, outline_width=3, outline_color=[255, 255, 255, 230])]
+
+
 @st.dialog("시나리오 추가")
 def _new_scenario():
     """재배치(예산 × δ 전수 탐색에서) 또는 추가 설치 시나리오를 더한다 — 지도·비교에 함께 나온다."""
@@ -1515,58 +1571,26 @@ if omode == MODES[0]:
         _metric(st, "위험경계", f"{tot['boundary']}곳", good=f"{tot['boundary'] - base['boundary']:+d}곳 (현행 {base['boundary']}곳 대비)")
         _metric(st, "하류 전이위험", f"{tot['exposure']:,.1f}",
                 good=f"{100*(tot['exposure']/max(base['exposure'],1e-9)-1):+.0f}% (현행 {base['exposure']:,.1f} 대비)")
-    # 권역 — 신규 구간 위치를 공간적으로 3개 권역으로 묶는다 (k-평균, 길이 가중). 지도에는 원으로 표시.
-    K_CL = 5
-    nl = sorted(new, key=str)
-    comps = []
-    if nl:
-        xy = np.array([[G.nodes[n]["lon"] * math.cos(math.radians(G.nodes[n]["lat"])), G.nodes[n]["lat"]] for n in nl])
-        w = np.array([max(G.nodes[n].get("length_m") or 1.0, 1.0) for n in nl])
-        k = min(K_CL, len(nl))
-        cen = [xy[int(np.argmax(w))]]                         # 가장 먼 점부터 고르는 결정적 초기값
-        while len(cen) < k:
-            dmin = np.min([np.hypot(*(xy - c).T) for c in cen], axis=0)
-            cen.append(xy[int(np.argmax(dmin))])
-        cen = np.array(cen)
-        for _ in range(30):
-            lab = np.argmin([np.hypot(*(xy - c).T) for c in cen], axis=0)
-            cen = np.array([np.average(xy[lab == g], axis=0, weights=w[lab == g]) if (lab == g).any() else cen[g]
-                            for g in range(k)])
-        for g in range(k):
-            mem = {n for n, l_ in zip(nl, lab) if l_ == g}
-            if mem:
-                comps.append(mem)
-    comps.sort(key=lambda c: -sum(ctx.risk[n] * ctx.flow[n] for n in c))
-
-    def _circle(c):
-        """권역 원 — 중심(위경도)과 반경(m). 신규 구간 끝까지 담고 40 m 여유."""
-        pts = [p_ for r in _paths(G, geom, c, C_SEL, 1) for p_ in r["path"]]
-        lo_, la_ = float(np.mean([p_[0] for p_ in pts])), float(np.mean([p_[1] for p_ in pts]))
-        kx = 111_320 * math.cos(math.radians(la_))
-        rad = max(np.hypot((np.array([p_[0] for p_ in pts]) - lo_) * kx, (np.array([p_[1] for p_ in pts]) - la_) * 111_320)) + 40
-        return lo_, la_, float(max(rad, 90))
-
-    circ = [_circle(c) for c in comps]
-    CL_COL = [[46, 58, 89], [46, 125, 107], [122, 79, 181], [201, 149, 43], [181, 71, 122], [92, 138, 46]]
+    # 권역 — 신규 구간을 위치 기준 5개로 묶어 원으로 표시, 이름표에 권역 안 경계 수 변화
+    regs = _regions(G, geom, ctx, new, 5)
+    b_before, b_after = _bounds(ctx.D_all, cur_links4), _bounds(ctx.D_all, cur_links4 | new)
+    labs, strong = [], []
+    for k_, r in enumerate(regs):
+        a0 = sum(1 for _, j_ in b_before if _in_region(G, r, j_))
+        a1 = sum(1 for _, j_ in b_after if _in_region(G, r, j_))
+        labs.append(f"권역 {k_ + 1} · 경계 {a0} > {a1}")
+        strong.append(a1 < a0)
     with mapc:
-        ring_rows = [{"p": [lo_, la_], "lp": [lo_, la_ + rad / 111_320], "r": rad, "col": CL_COL[k_ % len(CL_COL)], "t": f"권역 {k_ + 1}",
-                      "title": f"권역 {k_ + 1}", "body": f"신규 {len(comps[k_])}구간"}
-                     for k_, (lo_, la_, rad) in enumerate(circ)]
         ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.4), "a-bg"),
               _path_layer(_dash_rows(_paths(G, geom, heat4, C_HEAT, 4, "현행 열선")), "a-heat"),
               _path_layer(_paths(G, geom, new, C_SEL, 6, "추가 설치"), "a-new"),
-              *_boundary_layers(G, _bounds(ctx.D_all, cur_links4 | new), "a"),
-              pdk.Layer("ScatterplotLayer", ring_rows, id="cl-ring", get_position="p", get_radius="r",
-                        radius_units='"meters"', filled=False, stroked=True, get_line_color="col",
-                        line_width_min_pixels=2.5, pickable=False),
-              pdk.Layer("TextLayer", ring_rows, id="cl-txt", get_position="lp", get_text="t", get_size=13,
-                        size_units='"pixels"', get_color="col", font_weight=700, get_pixel_offset=[0, -10],
-                        character_set='"auto"', font_family='"Apple SD Gothic Neo, Noto Sans KR, sans-serif"',
-                        font_settings={"sdf": True}, outline_width=3, outline_color=[255, 255, 255, 230])]
+              *_boundary_layers(G, b_after, "a"),
+              *_region_layers(regs, labs, "cl", strong)]
         st.pydeck_chart(_deck(G, OUT4, ly, 600, 14.0), use_container_width=True, height=600)
     _fig(6, "파란 점선: 현행 열선(유지) · 주황: 추가 설치 구간 · 남색 원: 추가 후에도 남는 경계쌍의 하류 · "
             "큰 원: 추가 설치 권역",
          info="권역: 추가 설치 구간의 위치를 길이 가중 k-평균으로 5개로 묶은 것, 기대 미끄러짐이 큰 순\n"
+              "경계 a > b: 권역 안에 하류가 있는 경계쌍 수, 설치 전 > 후 (굵은 원 = 줄어든 권역)\n"
               "편익 = 미끄러질 확률 × 유동인구 · 벌점 = δ × 남는 경계쌍의 하류 위험")
 
     if new:
@@ -1601,11 +1625,11 @@ if pick:
     st.session_state["demo_sc"] = next((k for k in SCEN if k.startswith(pick + " · ")), list(SCEN)[0])
 if st.session_state.get("demo_sc") not in SCEN:
     st.session_state["demo_sc"] = list(SCEN)[0]
-tc = st.columns([5, 1.1, 0.9], vertical_alignment="center")
-sc = tc[0].radio("시나리오", list(SCEN), horizontal=True, key="demo_sc", label_visibility="collapsed")
-if tc[1].button("＋ 시나리오 추가", use_container_width=True, key="scen_add_top"):
+sc = st.radio("시나리오", list(SCEN), horizontal=True, key="demo_sc", label_visibility="collapsed")
+tc = st.columns([1.1, 0.8, 6], gap="small")
+if tc[0].button("＋ 시나리오 추가", use_container_width=True, key="scen_add_top"):
     _new_scenario()
-if st.session_state.get("demo_scen") and tc[2].button("추가 지우기", type="tertiary", key="scen_clr_top"):
+if st.session_state.get("demo_scen") and tc[1].button("추가 지우기", type="tertiary", key="scen_clr_top"):
     st.session_state["demo_scen"] = []
     st.session_state["demo_sc"] = list(SCEN)[0]
     st.rerun()
@@ -1617,6 +1641,13 @@ r0 = line[line["δ"] == 0].iloc[0]
 r1 = line[line["δ"] == dv].iloc[0]
 S0, S1 = R.grid_selection(ctx, r0), R.grid_selection(ctx, r1)
 
+regs_r = _regions(G, geom, ctx, S1, 6)
+bd0, bd1 = _bounds(ctx.D_all, S0), _bounds(ctx.D_all, S1)
+cnt0 = [sum(1 for _, j_ in bd0 if _in_region(G, r_, j_)) for r_ in regs_r]
+cnt1 = [sum(1 for _, j_ in bd1 if _in_region(G, r_, j_)) for r_ in regs_r]
+lab_a = [f"권역 {k_ + 1} · 경계 {c0}" for k_, c0 in enumerate(cnt0)]
+lab_b = [f"권역 {k_ + 1} · 경계 {c1}" + (f" (-{c0 - c1})" if c1 < c0 else "") for k_, (c0, c1) in enumerate(zip(cnt0, cnt1))]
+strong_b = [c1 < c0 for c0, c1 in zip(cnt0, cnt1)]
 m = st.columns(2)
 for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a"), (f"제안 δ = {dv:g}", S1, r1, "b")]):
     with col:
@@ -1630,9 +1661,12 @@ for col, (lab, S, r, key) in zip(m, [("위험×통행량 (δ = 0)", S0, r0, "a")
         _metric(q[2], "선정 구간", f"{int(r['선정'])}곳", f"{r['연장m']/1000:,.2f} km")
         ly = [_path_layer(_paths(G, geom, golmok, C_BG, 1.5), f"bg{key}"),
               _path_layer(_paths(G, geom, S, C_SEL, 6, "선정 구간"), f"sel{key}"),
-              *_boundary_layers(G, _bounds(ctx.D_all, S), f"b{key}")]
-        st.pydeck_chart(_deck(G, OUT4, ly, 420, 13.8), use_container_width=True, height=420)
-_fig(6, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류, 삼각형 = 흐름 방향")
+              *_boundary_layers(G, _bounds(ctx.D_all, S), f"b{key}"),
+              *_region_layers(regs_r, lab_a if key == "a" else lab_b, f"r{key}", None if key == "a" else strong_b)]
+        st.pydeck_chart(_deck(G, OUT4, ly, 460, 13.8), use_container_width=True, height=460)
+_fig(6, "주황: 열선 선정 구간 · 남색 원: 남는 위험경계의 하류 · 큰 원: 제안 배치의 권역, 굵은 원 = δ = 0보다 경계가 줄어든 곳",
+     info="권역: 제안 배치의 선정 구간을 위치 기준(길이 가중 k-평균) 5개로 묶은 것, 두 지도에 같은 원\n"
+          "경계: 권역 안에 하류가 있는 위험경계 수, (-n) = δ = 0보다 줄어든 수 · 원은 권역 구간의 80%를 담는 크기")
 
 # ── 3. 전략별 비교 ───────────────────────────────────────────────────
 st.header("6. 전략별 비교", help="경사 기준·통행량 기준: 값이 큰 순으로 예산까지 담는 선정  \n위험×통행량(δ=0): 기대 미끄러짐만 최대화한 MILP  \n제안: 하류 전이위험 벌점(δ)을 함께 둔 MILP")
@@ -1664,11 +1698,11 @@ for lab, S, how in crit:
                  alt.Tooltip("유동인구:Q", title="평균 유동인구", format=".1f"),
                  alt.Tooltip("기대:Q", title="기대 미끄러짐", format=".1f"), "상태"])
     layer = (base_.transform_filter(alt.datum.상태 == "미선정").mark_circle(size=14, color="#D5DAE1", opacity=0.7)
-             + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=30, color=COL_SEL, opacity=0.75)
+             + base_.transform_filter(alt.datum.상태 == "선정").mark_circle(size=20, color=COL_SEL, opacity=0.75)
              + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 담음").mark_point(
-                 size=95, shape="circle", filled=True, fill=COL_SEL, stroke=COL_BND, strokeWidth=2, opacity=1)
+                 size=50, shape="circle", filled=True, fill=COL_SEL, stroke=COL_BND, strokeWidth=1.6, opacity=1)
              + base_.transform_filter(alt.datum.상태 == "상위 30곳 · 놓침").mark_point(
-                 size=95, shape="circle", filled=False, color=COL_BND, strokeWidth=2))
+                 size=50, shape="circle", filled=False, color=COL_BND, strokeWidth=1.6))
     panels.append(layer.properties(width=228, height=240,
                                    title=alt.TitleParams(f"{lab} — 상위 {TOPK}곳 중 {hit}곳 담음, {TOPK - hit}곳 놓침",
                                                          subtitle=f"{how} · 선정 {S_n}구간",
