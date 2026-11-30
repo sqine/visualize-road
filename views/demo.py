@@ -1587,9 +1587,14 @@ def _new_scenario():
     if st.button("추가", type="primary", use_container_width=True):
         user_sc.append((name, ("추가 " if kind == "추가 설치" else "") + f"{fv(Bn/1e8, U_EOK)} · δ {dn:g}", kind,
                         float(Bn), float(dn)))
-        if kind == "재배치":
-            st.session_state["demo_sc_pick"] = name
+        # 위젯 값은 다음 실행 맨 앞에서 반영 — 추가한 방식의 화면으로 이동하고 해당 시나리오를 띄운다
+        st.session_state["demo_pend"] = (kind, name, float(Bn), float(dn))
         st.rerun()
+    if user_sc:
+        st.caption("추가한 시나리오: " + " · ".join(f"{n} ({k}, {sb})" for n, sb, k, _, _ in user_sc))
+        if st.button("추가한 시나리오 모두 지우기", type="tertiary"):
+            st.session_state["demo_scen"] = []
+            st.rerun()
 
 
 # ── 시나리오 비교 (발표 표 형식) ─────────────────────────────────────
@@ -1722,11 +1727,25 @@ def _scenario_section(num: int, fnum: int = 11):
 
 
 MODES = ["추가 설치 (현행 열선 유지)", "재배치 (발표 S1 · S2)"]
-try:
-    omode = st.segmented_control("방식", MODES, default=MODES[0], required=True, key="demo_omode",
-                                 label_visibility="collapsed")
-except TypeError:
-    omode = st.radio("방식", MODES, horizontal=True, key="demo_omode", label_visibility="collapsed")
+_pend = st.session_state.pop("demo_pend", None)       # 시나리오 추가 직후: 해당 방식으로 이동
+if _pend:
+    _k, _n, _b, _d = _pend
+    if _k == "추가 설치":
+        st.session_state["demo_omode"] = MODES[0]
+        st.session_state["demo_badd"], st.session_state["demo_dadd"] = _b, _d
+    else:
+        st.session_state["demo_omode"] = MODES[1]
+        st.session_state["demo_sc_pick"] = _n
+mh = st.columns([3.25, 1.45, 5.3], gap="small", vertical_alignment="center")
+with mh[0]:
+    try:
+        omode = st.segmented_control("방식", MODES, default=MODES[0], required=True, key="demo_omode",
+                                     label_visibility="collapsed")
+    except TypeError:
+        omode = st.radio("방식", MODES, horizontal=True, key="demo_omode", label_visibility="collapsed")
+if mh[1].button("＋ 시나리오 추가", key="scen_add_top", use_container_width=True,
+                help="추가 설치 또는 재배치 조건으로 시나리오를 추가함. 추가한 시나리오는 시나리오 비교에 함께 표시됨"):
+    _new_scenario()
 
 cur_links4 = set(R.M.installed_links(G, golmok_only=True))
 if omode == MODES[0]:
@@ -1851,13 +1870,6 @@ if pick:
 if st.session_state.get("demo_sc") not in SCEN:
     st.session_state["demo_sc"] = list(SCEN)[0]
 sc = st.radio("시나리오", list(SCEN), horizontal=True, key="demo_sc", label_visibility="collapsed")
-tc = st.columns([1.1, 0.8, 6], gap="small")
-if tc[0].button("＋ 시나리오 추가", use_container_width=True, key="scen_add_top"):
-    _new_scenario()
-if st.session_state.get("demo_scen") and tc[1].button("추가 지우기", type="tertiary", key="scen_clr_top"):
-    st.session_state["demo_scen"] = []
-    st.session_state["demo_sc"] = list(SCEN)[0]
-    st.rerun()
 B, dv = SCEN[sc]
 if dv == 0:                                             # δ=0 이면 제안 = 위험×통행량
     dv = 0.0
