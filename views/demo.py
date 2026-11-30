@@ -590,7 +590,7 @@ body{margin:0;color:#2B3348}
 .num button{width:38px;border:0;background:transparent;font-size:18px;color:#2B3348;cursor:pointer}.num button:hover{background:#E6E9EF}
 .sv{text-align:right;color:#C23B22;font-size:13px;height:16px;position:relative}
 input[type=range]{width:100%;accent-color:#C23B22;margin:2px 0 0}
-.cap{font-size:13px;color:#8A93A3;margin:8px 0 18px}
+.cap{font-size:13px;color:#8A93A3;margin:10px 0 22px}
 .m{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
 .mt{font-size:14px;margin-bottom:2px}.mv{font-size:34px;line-height:1.25;font-weight:400}
 .mn{display:inline-block;font-size:13px;background:#F0F2F6;color:#5B6576;border-radius:6px;padding:1px 7px;margin-tp:4px}
@@ -601,7 +601,7 @@ svg text{font-size:11px;fill:#5B6576}
 <div class=r>
  <div class=lab>설치 단가 (m당 만 원)<span class=q>?<span class=qb id=uh></span></span></div>
  <div class=num><input id=u type=number min=10 max=1000 step=5><button id=um>−</button><button id=up>+</button></div>
- <div class=lab style="margin-tp:16px">예산 (억 원)</div>
+ <div class=lab style="margin-top:26px">예산 (억 원)</div>
  <div class=sv id=bv></div><input id=b type=range>
  <div class=cap id=cap></div>
  <div class=m>
