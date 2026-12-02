@@ -1603,7 +1603,7 @@ def _new_scenario():
 
 
 # ── 시나리오 비교 (발표 표 형식) ─────────────────────────────────────
-def _scenario_section(num: int, fnum: int = 11):
+def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
     st.header(f"{num}. 시나리오 비교", help="재배치: 예산 전체로 신규 선정 · 추가 설치: 현행 열선 유지 후 예산만큼 추가(예산 = 현행 + 추가) · S1·S2: 발표 시나리오")
     budgets_ = sorted(gdf["_B"].unique())
     curB_ = min(budgets_, key=lambda b: abs(b - cur["spent_won"]))
@@ -1613,7 +1613,14 @@ def _scenario_section(num: int, fnum: int = 11):
 
     cols = [("현행 실제", "", {"B": cur["spent_won"], "d": None, "n": len(cur_links4), "len": cur["length_m"],
                               "ben": cur["benefit"], "bnd": cur["boundary"], "exp": cur["exposure"]})]
-    for name, sub, kind, Bv, dv_ in base_sc + list(user_sc):
+    sc_list = base_sc + list(user_sc)
+    LIVE = "현재 설정"
+    if live is not None:                                 # 화면에서 지금 고른 조건 — 이미 목록에 같은 조건이 있으면 생략
+        lk, lB, ld = live
+        if not any(k_ == lk and abs(b_ - lB) < 1e6 and d_ == ld for _, _, k_, b_, d_ in sc_list):
+            sc_list = sc_list + [(LIVE, ("추가 " if lk == "추가 설치" else "") + f"{fv(lB/1e8, U_EOK)} · δ {ld:g}",
+                                  lk, float(lB), float(ld))]
+    for name, sub, kind, Bv, dv_ in sc_list:
         if kind == "재배치":
             g = gdf[(gdf["_B"] == Bv) & (gdf["δ"] == dv_)]
             if not len(g):
@@ -1650,7 +1657,10 @@ def _scenario_section(num: int, fnum: int = 11):
                                                           "전이위험_하류통행": "하류 전이위험"})
     # 현행 = 회색, 발표 시나리오 S1·S2 = 앱 주색(빨강) 계열, 추가한 시나리오 = 남색 계열
     SC_PAL = [COL_NOW, "#E8806B", COL_PRIMARY, "#2E3A59", "#5B6B8C", "#8A97B5", "#B5BFD3"]
-    sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=SC_PAL[:len(names)]), legend=None)
+    COL_LIVE = "#0F8B8D"                                  # 현재 설정 = 청록 (다른 시나리오와 구분)
+    _rest = iter(SC_PAL)
+    rng_ = [COL_LIVE if n == LIVE else next(_rest) for n in names]
+    sc2 = alt.Color("시나리오:N", scale=alt.Scale(domain=names, range=rng_), legend=None)
     bgc = alt.Chart(cloud).mark_circle(size=22, opacity=0.35).encode(
         x=alt.X("경사위험 방지:Q", title="경사위험 방지 → 클수록 우수"),
         y=alt.Y("하류 전이위험:Q", title="하류 전이위험 ↓ 작을수록 우수"),
@@ -1685,7 +1695,8 @@ def _scenario_section(num: int, fnum: int = 11):
         _fig(fnum, "우하단일수록 우수 — 동일 예산선상에서 S1·S2는 현행 대비 편익이 크고 전이위험이 작음",
              info="가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
                   "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n"
-                  "S1·S2: 발표 시나리오 · 추가 설치 시나리오: 현행 열선 유지 후 예산만큼 추가한 결과(예산 = 현행 + 추가)")
+                  "S1·S2: 발표 시나리오 · 추가 설치 시나리오: 현행 열선 유지 후 예산만큼 추가한 결과(예산 = 현행 + 추가)\n"
+                  "현재 설정(청록): 위 슬라이더·시나리오 선택값을 즉시 반영, 목록에 같은 조건이 있으면 생략")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
     rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
@@ -1855,7 +1866,7 @@ if omode == MODES[0]:
         with st.expander(f"설치 구간 안내 — {len(nd)}곳 (기대 미끄러짐 순)"):
             st.dataframe(nd, hide_index=True, use_container_width=True,
                          column_config={"로드뷰": st.column_config.LinkColumn("로드뷰", display_text="열기")})
-    _scenario_section(6, 7)
+    _scenario_section(6, 7, live=("추가 설치", float(B_add), float(d_add)))
     _footer()
     st.stop()
 
@@ -2057,5 +2068,5 @@ _fig(10, "좌측: 하류 전이위험 감소율(δ = 0 대비) · 테두리 = δ
           "δ 상한(검은 점): 편익 손실 5% 이내 최대 δ, 즉 흐린 칸 직전 칸\n"
           "테두리 안에 점이 있는 칸: 하한과 상한이 같은 격자점에 놓인 경우")
 
-_scenario_section(8)
+_scenario_section(8, live=("재배치", float(B), float(dv)))
 _footer()
