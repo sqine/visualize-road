@@ -590,7 +590,8 @@ body{margin:0;color:#2B3348}
 .num button{width:38px;border:0;background:transparent;font-size:18px;color:#2B3348;cursor:pointer}.num button:hover{background:#E6E9EF}
 .sv{text-align:right;color:#C23B22;font-size:13px;height:16px;position:relative}
 input[type=range]{width:100%;accent-color:#C23B22;margin:2px 0 0}
-.cap{font-size:13px;color:#8A93A3;margin:10px 0 22px}
+.cap{font-size:13px;color:#8A93A3;margin:8px 0 22px}
+.qb2{margin-top:8px;border:1px solid #E1E5EB;background:#fff;border-radius:6px;font-size:12.5px;padding:3px 10px;color:#2B3348;cursor:pointer}.qb2:hover{border-color:#C23B22;color:#C23B22}.qb2.on{border-color:#C23B22;color:#C23B22;background:#FBEDEA}
 .m{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
 .mt{font-size:14px;margin-bottom:2px}.mv{font-size:34px;line-height:1.25;font-weight:400}
 .mn{display:inline-block;font-size:13px;background:#F0F2F6;color:#5B6576;border-radius:6px;padding:1px 7px;margin-tp:4px}
@@ -603,6 +604,7 @@ svg text{font-size:11px;fill:#5B6576}
  <div class=num><input id=u type=number min=10 max=1000 step=5><button id=um>−</button><button id=up>+</button></div>
  <div class=lab style="margin-top:26px">예산 (억 원)</div>
  <div class=sv id=bv></div><input id=b type=range>
+ <button class=qb2 id=bc></button>
  <div class=cap id=cap></div>
  <div class=m>
   <div><div class=mt>추가 설치 길이</div><div class=mv id=m1></div><span class=mn id=n1></span></div>
@@ -621,7 +623,7 @@ const efp=(b,u)=>100*(D.ef_h+interp(b*1e8/(u*1e4),D.cl,D.ce))/(D.ef_all||1);
 $('lg').innerHTML=`<span><i style="background:${C1}"></i>위험군 커버리지</span>`+(D.has_ef?`<span><i style="background:${C2}"></i>기대 미끄러짐 방지 (효율 순 설치)</span>`:'');
 let tp=1;
 function setRange(keep){const u=+$('u').value||D.unit0;const full=D.un_m*u*1e4/1e8;tp=Math.max(1,Math.ceil(full));
- const r=$('b');const old=+r.value;r.min=0;r.max=tp;r.step=tp<=200?0.5:1;
+ const r=$('b');const old=+r.value;r.min=0;r.max=tp;r.step=0.01;
  r.value=(keep&&old<=tp)?old:tp;$('cap').textContent=`위험군 미설치 ${f2(D.un_m/1000)} km의 전면 설치 소요 예산 ${f2(full)}억`;}
 function draw(){const u=+$('u').value||D.unit0,b=+$('b').value;const svg=$('c');const W=svg.clientWidth||700,H=400;
  const L=44,R=48,T=28,B=40,iw=W-L-R,ih=H-T-B;const X=v=>L+v/tp*iw,Y=v=>T+(1-v/100)*ih;let s='';
@@ -638,9 +640,11 @@ function draw(){const u=+$('u').value||D.unit0,b=+$('b').value;const svg=$('c');
   s+=`<circle cx=${X(b)} cy=${Y(v)} r=5.5 fill="${c}"/><text x=${X(b)+(right?-8:8)} y=${Y(v)+dy} text-anchor=${right?'end':'start'} style="font-weight:700;fill:#2B3348;font-size:12px">${f1(v)}%</text>`;});
  svg.innerHTML=s;
  const add=Math.min(b*1e8/(u*1e4),D.un_m);
- $('bv').textContent=f2(b);$('m1').textContent=f2(add/1000)+' km';$('n1').textContent=D.cur_m?`현행 열선의 ${f1(add/D.cur_m)}배`:'';
+ $('bv').textContent=f2(b);$('bc').textContent='현행 예산 ('+f2(curB(u))+'억)';$('bc').classList.toggle('on',Math.abs(b-curB(u))<0.011);$('m1').textContent=f2(add/1000)+' km';$('n1').textContent=D.cur_m?`현행 열선의 ${f1(add/D.cur_m)}배`:'';
  $('m2').textContent=f1(cov(b,u))+'%';$('n2').textContent='현행 '+f1(cov(0,u))+'%';
  $('m3').textContent=f2((D.cur_m+add)/1700*0.4)+'억';}
+const curB=u=>D.cur_b0*u/D.unit0;          // 기본 단가에서 현행 예산과 일치
+$('bc').onclick=()=>{const u=+$('u').value||D.unit0;$('b').value=Math.min(tp,curB(u));draw();};
 $('b').addEventListener('input',draw);$('u').addEventListener('input',()=>{setRange(true);draw();});
 $('um').onclick=()=>{$('u').value=Math.max(10,(+$('u').value||D.unit0)-5);setRange(true);draw();};
 $('up').onclick=()=>{$('u').value=Math.min(1000,(+$('u').value||D.unit0)+5);setRange(true);draw();};
@@ -1459,6 +1463,7 @@ if phase == PHASES[1]:
         ef_all = float((steep.risk.fillna(0) * steep.flow.fillna(0)).sum()) or 1.0
         ef_h = float((steep[steep.heat].risk.fillna(0) * steep[steep.heat].flow.fillna(0)).sum())
     _full_install_html(dict(un_m=un_m, heat_m=heat_m, st_m=st_m, cur_m=float(rg["length_m"] or 0),
+                            cur_b0=float(rg["length_m"] or 0) * R.M.COST_PER_M / 1e8,   # 현행 예산(기본 단가)
                             unit0=int(round(R.M.COST_PER_M / 1e4)), has_ef=has_ef, cl=cl_, ce=ce_,
                             ef_all=ef_all, ef_h=ef_h,
                             unit_help=f"기본값 {fv(R.M.COST_PER_M/1e4, U_MANWON)}(1.7 km 15억). 최근 사업 단가 m당 약 "
