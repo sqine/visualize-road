@@ -1780,15 +1780,16 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
                      use_container_width=True)
 
 
-MODES = ["추가 설치 (현행 열선 유지)", "재배치 (발표 S1 · S2)"]
+M_REL, M_ADD = "재배치 (발표 S1 · S2)", "추가 설치 (현행 열선 유지)"
+MODES = [M_REL, M_ADD]                                # 재배치가 기본(왼쪽), 추가 설치는 다음
 _pend = st.session_state.pop("demo_pend", None)       # 시나리오 추가 직후: 해당 방식으로 이동
 if _pend:
     _k, _n, _b, _d = _pend
     if _k == "추가 설치":
-        st.session_state["demo_omode"] = MODES[0]
+        st.session_state["demo_omode"] = M_ADD
         st.session_state["demo_badd"], st.session_state["demo_dadd"] = _b, _d
     else:
-        st.session_state["demo_omode"] = MODES[1]
+        st.session_state["demo_omode"] = M_REL
         st.session_state["demo_sc_pick"] = _n
 mh = st.columns([3.25, 1.45, 5.3], gap="small", vertical_alignment="center")
 with mh[0]:
@@ -1802,7 +1803,7 @@ if mh[1].button("＋ 시나리오 추가", key="scen_add_top", use_container_wid
     _new_scenario()
 
 cur_links4 = set(R.M.installed_links(G, golmok_only=True))
-if omode == MODES[0]:
+if omode == M_ADD:
     st.header("5. 추가 설치 — 현행 열선 유지",
               help="현행 열선을 유지한 채 추가 예산 범위에서 신규 구간을 선정함. "
                    "편익 = 낙상 확률 × 평균 유동인구, 벌점 = δ × 잔존 경계쌍의 하류 위험. "
