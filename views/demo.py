@@ -1684,6 +1684,17 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
               + alt.Chart(kl_lab[kl_lab["선"] == key_b[1][1]]).mark_text(align="left", dx=6, dy=10, fontSize=11,
                                                                           color="#5B6576")
               .encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="선:N"))
+    if live is not None and live[0] == "추가 설치" and any(n == LIVE for n in names):
+        # 추가 설치의 총예산 = 현행 + 추가 → 같은 총예산의 재배치 예산선과 비교 (전수 탐색 격자 중 가장 가까운 예산)
+        totB = (cur["spent_won"] + live[1]) / 1e8
+        nb = min(cloud["예산"].unique(), key=lambda b_: abs(b_ - totB))
+        if True:                                         # 기존 예산선과 겹쳐도 청록으로 덧그림
+            ll_ = cloud[np.isclose(cloud["예산"], nb)].assign(선=f"현재 설정 총예산 {fv(totB, U_EOK)} ≈ {fv(nb, U_EOK)}선")
+            ln_key = ln_key + alt.Chart(ll_).mark_line(strokeWidth=2, strokeDash=[5, 3], color=COL_LIVE).encode(
+                x="경사위험 방지:Q", y="하류 전이위험:Q", order="δ:Q")
+            ln_lab = ln_lab + alt.Chart(ll_.sort_values("δ").tail(1)).mark_text(
+                align="left", dx=6, dy=4, fontSize=11, color=COL_LIVE).encode(
+                x="경사위험 방지:Q", y="하류 전이위험:Q", text="선:N")
     pts2 = alt.Chart(sp_).encode(x="경사위험 방지:Q", y="하류 전이위험:Q")
     scat = (ln_all + ln_key + ln_lab + bgc + pts2.mark_point(filled=True, size=170, stroke="white", strokeWidth=1.5, opacity=1).encode(
                 color=sc2, tooltip=["시나리오", alt.Tooltip("부제:N", title="조건"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
@@ -1696,7 +1707,8 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
              info="가로 경사위험 방지 · 세로 하류 전이위험\n회색 점·선: 전수 탐색(예산 × δ)의 재배치 해와 동일 예산선, "
                   "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n"
                   "S1·S2: 발표 시나리오 · 추가 설치 시나리오: 현행 열선 유지 후 예산만큼 추가한 결과(예산 = 현행 + 추가)\n"
-                  "현재 설정(청록): 위 슬라이더·시나리오 선택값을 즉시 반영, 목록에 같은 조건이 있으면 생략")
+                  "현재 설정(청록): 위 슬라이더·시나리오 선택값을 즉시 반영, 목록에 같은 조건이 있으면 생략\n"
+                  "청록 점선: 추가 설치의 총예산(현행 + 추가)과 가장 가까운 재배치 예산선 — 같은 총예산끼리 비교")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
     rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
