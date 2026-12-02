@@ -1685,21 +1685,38 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
                                                                           color="#5B6576")
               .encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="선:N"))
     if live is not None and live[0] == "추가 설치" and any(n == LIVE for n in names):
-        # 추가 설치의 총예산 = 현행 + 추가 → 같은 총예산의 재배치 예산선과 비교 (전수 탐색 격자 중 가장 가까운 예산)
+        # 같은 총예산(현행 + 추가)에서 — 청록 실선: 추가 설치(현행 고정, δ별), 청록 점선: 처음부터 재배치(δ별)
+        # 두 선의 간격 = 현행 열선 위치에 묶인 비용
         totB = (cur["spent_won"] + live[1]) / 1e8
         nb = min(cloud["예산"].unique(), key=lambda b_: abs(b_ - totB))
-        if True:                                         # 기존 예산선과 겹쳐도 청록으로 덧그림
-            ll_ = cloud[np.isclose(cloud["예산"], nb)].assign(선=f"현재 설정 총예산 {fv(totB, U_EOK)} ≈ {fv(nb, U_EOK)}선")
-            ln_key = ln_key + alt.Chart(ll_).mark_line(strokeWidth=2, strokeDash=[5, 3], color=COL_LIVE).encode(
-                x="경사위험 방지:Q", y="하류 전이위험:Q", order="δ:Q")
-            ln_lab = ln_lab + alt.Chart(ll_.sort_values("δ").tail(1)).mark_text(
-                align="left", dx=6, dy=4, fontSize=11, color=COL_LIVE).encode(
-                x="경사위험 방지:Q", y="하류 전이위험:Q", text="선:N")
+        ll_ = cloud[np.isclose(cloud["예산"], nb)].sort_values("δ")
+        ac_ = pd.DataFrame([{"δ": d_, "경사위험 방지": a_["total"]["benefit"], "하류 전이위험": a_["total"]["exposure"]}
+                            for d_ in (0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0)
+                            for a_ in [_addition(float(live[1]), d_)]])
+        ln_key = (ln_key
+                  + alt.Chart(ll_).mark_line(strokeWidth=2, strokeDash=[5, 3], color=COL_LIVE).encode(
+                      x="경사위험 방지:Q", y="하류 전이위험:Q", order="δ:Q")
+                  + alt.Chart(ac_).mark_line(strokeWidth=2.2, color=COL_LIVE, point=alt.OverlayMarkDef(size=18, color=COL_LIVE))
+                  .encode(x="경사위험 방지:Q", y="하류 전이위험:Q", order="δ:Q",
+                          tooltip=[alt.Tooltip("δ:Q", format="~g"), alt.Tooltip("경사위험 방지:Q", format=",.0f"),
+                                   alt.Tooltip("하류 전이위험:Q", format=",.1f")]))
+        lab_ = pd.DataFrame([
+            {**ll_.iloc[-1][["경사위험 방지", "하류 전이위험"]].to_dict(), "t": f"재배치 · 총 {fv(nb, U_EOK)}"}])
+        lab2_ = pd.DataFrame([{**ac_.iloc[0][["경사위험 방지", "하류 전이위험"]].to_dict(),
+                               "t": f"추가 설치 · 총 {fv(totB, U_EOK)}"}])
+        ln_lab = (ln_lab
+                  + alt.Chart(lab_).mark_text(align="left", dx=8, dy=4, fontSize=11, fontWeight="bold", color=COL_LIVE)
+                  .encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="t:N")
+                  + alt.Chart(lab2_).mark_text(align="right", dx=-8, dy=-2, fontSize=11, fontWeight="bold", color=COL_LIVE)
+                  .encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="t:N"))
     pts2 = alt.Chart(sp_).encode(x="경사위험 방지:Q", y="하류 전이위험:Q")
     scat = (ln_all + ln_key + ln_lab + bgc + pts2.mark_point(filled=True, size=170, stroke="white", strokeWidth=1.5, opacity=1).encode(
                 color=sc2, tooltip=["시나리오", alt.Tooltip("부제:N", title="조건"), alt.Tooltip("경사위험 방지:Q", format=",.1f"),
                                     alt.Tooltip("하류 전이위험:Q", format=",.1f"), "위험경계"])
-            + pts2.mark_text(align="left", dx=10, dy=-8, fontSize=12, fontWeight="bold", color=INK).encode(text="시나리오:N"))
+            + alt.Chart(sp_[sp_["시나리오"] != LIVE]).mark_text(align="left", dx=10, dy=-8, fontSize=12, fontWeight="bold",
+                                                               color=INK).encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="시나리오:N")
+            + alt.Chart(sp_[sp_["시나리오"] == LIVE]).mark_text(align="right", dx=-10, dy=14, fontSize=12, fontWeight="bold",
+                                                               color=COL_LIVE).encode(x="경사위험 방지:Q", y="하류 전이위험:Q", text="시나리오:N"))
     lc_, rc_ = st.columns([2.1, 1.1], gap="medium")
     lc_.altair_chart(scat.properties(height=470), use_container_width=True)
     with lc_:
@@ -1708,7 +1725,8 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
                   "진할수록 큰 예산 · 점선: 현행·+30% 예산선\n"
                   "S1·S2: 발표 시나리오 · 추가 설치 시나리오: 현행 열선 유지 후 예산만큼 추가한 결과(예산 = 현행 + 추가)\n"
                   "현재 설정(청록): 위 슬라이더·시나리오 선택값을 즉시 반영, 목록에 같은 조건이 있으면 생략\n"
-                  "청록 점선: 추가 설치의 총예산(현행 + 추가)과 가장 가까운 재배치 예산선 — 같은 총예산끼리 비교")
+                  "청록 실선: 추가 설치(현행 고정 + 추가 예산)를 δ별로 이은 선 · 청록 점선: 같은 총예산의 재배치 예산선\n"
+                  "두 선의 간격: 현행 열선 위치에 묶인 예산의 효과 손실")
     short = {n: n.split(" · ")[0].replace("현행 실제", "현행") for n in names}
     long_s = long_.assign(이름=long_["시나리오"].map(short))
     rc_.markdown("<div class='rp-fig' style='margin:0'>지표별 비교 " + _tip(
@@ -1728,22 +1746,30 @@ def _scenario_section(num: int, fnum: int = 11, live: tuple | None = None):
             x=alt.X("a:Q", scale=alt.Scale(domain=[0, hi], nice=False), axis=None), x2="b:Q")
         dots = alt.Chart(d_).mark_circle(size=170, opacity=1, stroke="white", strokeWidth=1.5).encode(
             x=ax, color=sc2, tooltip=["시나리오", alt.Tooltip("값:Q", title=lab, format=fmt)])
-        # 이름은 위, 수치는 아래 — 이웃 점과 가까우면 서로 바깥쪽으로 비켜 정렬
-        # 라벨은 점 가운데 정렬. 점이 아주 가까울 때만(축 길이의 9% 미만) 두 라벨을 좌우로 같은 만큼 비킨다
-        vv, gap_min = list(d_["값"]), hi * 0.09
-        sh = []
-        for q, v in enumerate(vv):
-            near_prev = q > 0 and abs(v - vv[q - 1]) < gap_min
-            near_next = q < len(vv) - 1 and abs(vv[q + 1] - v) < gap_min
-            sh.append(12 if near_prev else (-12 if near_next else 0))
-        d_["sh"] = sh
+        # 이름은 위, 수치는 아래, 점 가운데 정렬. 라벨이 겹치면 겹친 무리만 좌우로 펼친 뒤 무리 중심을 점들 중심에 맞춘다
+        W_ = 330.0                                         # 줄 차트 대략 폭(px)
+        xs = [v / hi * W_ for v in d_["값"]]
+        ws = [max(len(n_) * 11.5, len(v_) * 7.0) + 6 for n_, v_ in zip(d_["이름"], d_["v"])]
+        ps = list(xs)
+        for q in range(1, len(ps)):
+            ps[q] = max(ps[q], ps[q - 1] + (ws[q - 1] + ws[q]) / 2)
+        q = 0
+        while q < len(ps):                                 # 맞닿은 무리별로 가운데 정렬
+            r = q
+            while r + 1 < len(ps) and ps[r + 1] - ps[r] <= (ws[r] + ws[r + 1]) / 2 + 0.5:
+                r += 1
+            off = sum(ps[k] - xs[k] for k in range(q, r + 1)) / (r - q + 1)
+            for k in range(q, r + 1):
+                ps[k] -= off
+            q = r + 1
+        d_["sh"] = [round(p_ - x_, 1) for p_, x_ in zip(ps, xs)]
         txts = []
-        for dx_ in sorted(set(sh)):
-            sub_ = d_[d_["sh"] == dx_]
-            txts.append(alt.Chart(sub_).mark_text(dy=-14, dx=dx_, align="center", fontSize=11, fontWeight="bold",
-                                                  color=INK).encode(x=ax, text="이름:N"))
-            txts.append(alt.Chart(sub_).mark_text(dy=16, dx=dx_, align="center", fontSize=11, color="#5B6576")
-                        .encode(x=ax, text="v:N"))
+        for _, row_ in d_.iterrows():
+            one = d_[d_["시나리오"] == row_["시나리오"]]
+            txts.append(alt.Chart(one).mark_text(dy=-14, dx=float(row_["sh"]), align="center", fontSize=11,
+                                                 fontWeight="bold", color=INK).encode(x=ax, text="이름:N"))
+            txts.append(alt.Chart(one).mark_text(dy=16, dx=float(row_["sh"]), align="center", fontSize=11,
+                                                 color="#5B6576").encode(x=ax, text="v:N"))
         rc_.markdown(f"<div style='font-size:0.82rem;font-weight:600;color:{INK};margin:0.6rem 0 0 0'>"
                      f"{lab.replace(' (건)', '').replace(' (곳)', '')} <span style='font-weight:400;color:#8A93A3'>· {better}</span></div>",
                      unsafe_allow_html=True)
