@@ -1254,8 +1254,8 @@ if phase == PHASES[1]:
             st.session_state.pop("_shown_bnd", None)
 
     k = st.columns(4)
-    _metric(k[0], "하류 방치 비율", f"{fv(100*rate_, U_PCT)}",
-            f"상류 설치 {len(pop_)}쌍 중 {len(bnd_)}쌍 · 서울 {fv(100*sv['n_bnd']/max(sv['n_pop'],1), U_PCT)}")
+    _metric(k[0], "하류 방치 비율 (대상지)", f"{fv(100*rate_, U_PCT)}",
+            f"상류 설치 {len(pop_)}쌍 중 {len(bnd_)}쌍 · 서울 전역 {fv(100*sv['n_bnd']/max(sv['n_pop'],1), U_PCT)}")
     _metric(k[1], "위험군 골목길", f"{fv(km_steep, U_KM)}",
             f"경사 5.56% 이상 · 골목길의 {fv(100*steep.length_m.sum()/max(gm.length_m.sum(),1), U_PCT0)}")
     _metric(k[2], "위험군 열선 커버리지", f"{fv(100*cov_, U_PCT)}", f"현행 열선 {len(cur_links_r)}구간")
