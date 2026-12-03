@@ -44,12 +44,12 @@
 
 ### 2.1 Current state of road heating in Seoul
 
-- Winter falls concentrate among older adults: 42.6% of fall patients aged 65+ are injured in winter (KDCA data).
+- Falls among older adults concentrate in winter: 42.6% of fall patients aged 65+ are injured in winter (KDCA data).
 - On an icy 5.56% slope, 41.4% of pedestrians slip; even on flat ice, 15.5% slip (WinterLab experiments, Dadkhah et al. 2026).
 - Alleys and sidewalks are hard for snow-removal equipment to reach, so reactive measures (de-icers, manual labor) are limited. Heating cables are a preventive measure: surface sensors detect temperature and humidity and switch the system on automatically when snow falls.
-- The number of heating installations in Seoul grew about 8.8-fold over the last five years.
+- The number of heating installations in Seoul expanded about 8.8-fold over the last five years.
 - Yet of the 1,395.6 km of at-risk alleys (slope ≥ 5.56%), only about 56 km (4.05%) are protected by heating.
-- Installation costs about KRW 1.5 billion per 1.7 km (one 3 m lane), plus about KRW 40 million per year in electricity (Eunpyeong Citizen News, 2023). Not every risky segment can be covered, so prioritization is needed.
+- Installation costs about KRW 1.5 billion per 1.7 km (one 3 m lane), plus about KRW 40 million per year in electricity (Eunpyeong Citizen News, 2023). Budget limits rule out covering every risky segment, so prioritization is needed.
 
 > At-risk alley: an alley with slope ≥ 5.56% (1/18), the maximum access-route gradient in Annex 1 of the Enforcement Rule of Korea's Act on Guarantee of Promotion of Convenience of Persons with Disabilities, the Aged and Pregnant Women, applied here as a pedestrian-risk threshold.
 
@@ -75,16 +75,16 @@
 
 ### 2.4 Study area selection
 
-- **Seongbuk-gu** has the longest at-risk alley length of Seoul's 25 districts (138.8 km). It has installed a lot of heating, but coverage relative to at-risk alleys is only 8.9%, ranking 19th (including arterial installations).
+- **Seongbuk-gu** has the longest at-risk alley length of Seoul's 25 districts (138.8 km). It ranks first in installed heating, yet coverage relative to at-risk alleys is only 8.9%, ranking 19th (including arterial installations).
 - **Weak administrative coverage**: designated icing sections capture only 26.7% of sloped alleys, below the random-designation expectation (44.4%).
-- **Four dongs**: hillside neighborhoods on the slopes of Bukhansan and Bugaksan with a high share of at-risk alleys. They hold 41.7% of the district's at-risk alleys but only 21.4% of its icing designations (Jeongneung 2-dong has none).
+- **Four dongs**: hillside neighborhoods on the slopes of Bukhansan and Bugaksan with a high share of at-risk alleys. They concentrate 41.7% of the district's at-risk alleys but only 21.4% of its icing designations (Jeongneung 2-dong has none).
 
 ### 2.5 Approach
 
 - Choose heating locations by **expected slips** (slip probability × pedestrian volume) as the benefit.
-- At the same time, penalize downstream boundary pairs to find placements with less downstream risk transfer.
+- At the same time, penalize downstream boundary pairs to find placements that curb downstream risk transfer.
 - Wind speed (cannot be collected per alley), temperature (little variation within a few km) and solar radiation (not significant in the analyses we reviewed) are excluded as selection factors.
-- Results are presented as placements that prevent more slope risk and leave less downstream risk for the same budget, with alternatives across budgets and the risk-transfer weight δ.
+- Results are presented as placements that maximize slope-risk prevention and curb downstream risk for the same budget, with alternatives across budgets and the risk-transfer weight δ.
 
 ## 3. Demo Screens
 
@@ -114,7 +114,7 @@ The step buttons at the top (⓪, ①, ②) follow the presentation. The next-st
 
 ![If all at-risk alleys were heated](docs/images/05_full_install.jpg)
 
-- Map legends and notes are in ⓘ tooltips.
+- Map legends and notes are placed in ⓘ tooltips.
 - On the study-area map, hovering over a downstream boundary point (navy circle) shows a site photo; clicking shows the photo with details (slope, slip probability, downstream pedestrian volume, expected slips).
 - Amenity locations come from OpenStreetMap (`data/demo_poi.csv`, pharmacies excluded).
 
@@ -126,9 +126,9 @@ Optimal placement is available only for the study area, where pedestrian volume 
 
 #### (1) Relocation — presentation scenarios S1 and S2
 
-- Current heating is removed from the candidates and the whole budget is re-allocated. Results are looked up from the budget × δ grid search (`data/sensitivity_grid.parquet`).
+- Current heating is removed from the candidates and the entire budget is reallocated. Each result is looked up from the budget × δ grid search (`data/sensitivity_grid.parquet`).
 - Scenarios: S1 (budget frozen at KRW 1.853 billion, δ = 4) and S2 (budget +30%, KRW 2.410 billion, δ = 5).
-- The δ = 0 placement and the proposed placement are shown side by side, with boundary counts and reductions labeled on the same cluster circles.
+- The δ = 0 placement and the proposed placement are shown side by side, with remaining and resolved boundary counts labeled on the same cluster circles.
 
 ![Relocation](docs/images/07_relocation.jpg)
 
@@ -143,15 +143,15 @@ Optimal placement is available only for the study area, where pedestrian volume 
 #### (2) Addition — keep current heating
 
 - With current heating fixed, choosing an additional budget and δ solves the MILP to select new segments.
-- Six presets are provided: goal (benefit first / fewer boundaries) × size (small KRW 0.2 billion / medium 0.5 billion / large 1.853 billion). Selecting one sets the budget and δ sliders.
+- Six presets are provided: goal (benefit first / boundary reduction first) × size (small KRW 0.2 billion / medium 0.5 billion / large 1.853 billion). Selecting one sets the budget and δ sliders.
 
-| Preset | Benefit first (keep boundaries ≤ current) | Fewer boundaries (minimize boundaries) |
+| Preset | Benefit first (keep boundaries ≤ current) | Boundary reduction first (minimize boundaries) |
 |---|---|---|
 | Small · +KRW 0.2 bn | δ 3 · boundaries 17 → 15 | δ 8 · boundaries 17 → 12 |
 | Medium · +KRW 0.5 bn | δ 2 · boundaries 17 → 15 | δ 6 · boundaries 17 → 13 |
 | Large · +KRW 1.853 bn | δ 4 · boundaries 17 → 14 | δ 8 · boundaries 17 → 12 |
 
-- Added segments are grouped into up to five spatial clusters drawn as circles. Each label shows the boundary-pair count before and after; clusters with fewer boundaries are drawn with a thick circle.
+- Added segments are grouped into up to five spatial clusters drawn as circles. Each label shows the boundary-pair count before and after; clusters where boundaries are resolved are drawn with a thick circle.
 - Preset δ values were chosen by boundary count and follow a different rule from the 5% benefit-loss cap used for relocation.
 
 ![Addition](docs/images/06_addition.jpg)
@@ -175,11 +175,11 @@ Optimal placement is available only for the study area, where pedestrian volume 
 | riskᵢ·flowᵢ | Expected slips | Amount prevented if heated (benefit) |
 | D | Candidate boundary pairs | Adjacent pairs where upstream i is ≥ 2 m higher than downstream j (718 pairs in the study area) |
 | wᵢⱼ | Transfer weight | Boundary pedestrian flow (edge current) × downstream slip probability |
-| δ | Risk-transfer weight | Strength of the penalty (user-set, explored over 0–12) |
+| δ | Risk-transfer weight | Penalty intensity (user-set, explored over 0–12) |
 | COST_PER_M | Installation cost per meter | KRW 1.5 billion / 1,700 m ≈ KRW 882,000 |
 
 - **MAA distribution**: at the Toronto Rehabilitation Institute's WinterLab, the slope of an icy ramp was raised 1° at a time to find the steepest slope a person could walk up and down without slipping. We read 58 of 74 sessions from the paper's figure and use them as a step-shaped empirical distribution.
-- **Boundary flow (current-flow)**: the road network is treated as an electrical circuit with link conductance equal to the mean pedestrian volume at its two ends. Injecting current equal to each node's pedestrian volume, the total current through a link is the pedestrian flow across it (Newman's 2005 random-walk betweenness). The Laplacian is factorized once with a sparse LU decomposition and all sources are solved together.
+- **Boundary flow (current-flow)**: the road network is treated as an electrical circuit with link conductance equal to the mean pedestrian volume at its two ends. Current equal to each node's pedestrian volume is injected, and the total current through a link is defined as its pedestrian flow (Newman's 2005 random-walk betweenness). A single sparse LU factorization of the Laplacian solves all sources in one batch.
 
 ### 4.2 Optimization model
 
@@ -190,21 +190,21 @@ s.t. Σᵢ lengthᵢ · COST_PER_M · xᵢ ≤ B          (1) budget
      xᵢ ∈ {0,1},  bᵢⱼ ∈ [0,1]
 ```
 
-- **MILP structure**: installation xᵢ is binary (847 variables) and boundary bᵢⱼ is continuous (718 variables). Because bᵢⱼ has a negative coefficient in the objective, the optimum sets bᵢⱼ = max(0, xᵢ − xⱼ), which is automatically 0 or 1. Declaring bᵢⱼ continuous adds no integer variables.
-- **No LP relaxation**: the budget constraint is a knapsack, so relaxing xᵢ gives fractional solutions. At the study-area scale, CBC branch-and-bound finds the optimum in about one second.
+- **MILP structure**: installation xᵢ is binary (847 variables) and boundary bᵢⱼ is continuous (718 variables). Because bᵢⱼ has a negative coefficient in the objective, the optimum sets bᵢⱼ = max(0, xᵢ − xⱼ), which resolves to 0 or 1. Declaring bᵢⱼ continuous represents boundaries without adding integer variables.
+- **No LP relaxation**: the budget constraint is a knapsack, so relaxing xᵢ to a continuous variable yields fractional solutions. At the study-area scale, CBC branch-and-bound finds the optimum in about one second.
 
 ### 4.3 Icing and the fixed point (MSA)
 
-- **Icing**: unheated sloped candidate segments are assumed to be icy, and links touching them have their conductance multiplied by 0.75 (`A_RES` in `utils/milp.py`). This models pedestrians partly avoiding icy streets. The selected solution does not change for values between 0.05 and 0.75.
-- **Circular dependency**: a change in placement changes which segments are icy, which changes pedestrian flow and w, which changes the optimal placement again. We need a fixed point where placement and flow are consistent.
-- **MSA (Method of Successive Averages)**: ① solve the MILP with w for the ice-free network → ② set icy segments from the solution and compute a new w → ③ blend w ← (1−λ)·w + λ·w_new with λ = 1/(k+2) → ④ stop when the selected set is the same twice in a row. Replacing w outright can make placements oscillate, so the update step shrinks over iterations. This is the standard method for the route-choice/congestion loop in traffic assignment.
+- **Icing**: unheated sloped candidate segments are assumed to be icy, and links adjoining them have their conductance multiplied by 0.75 (`A_RES` in `utils/milp.py`). This reflects pedestrians partly detouring around icy segments. The selected solution remains identical for values between 0.05 and 0.75.
+- **Circular dependency**: placement determines which segments are icy, icing reroutes pedestrian flow and reshapes w, and w in turn determines the optimal placement. We therefore solve for a fixed point at which placement and flow are mutually consistent.
+- **MSA (Method of Successive Averages)**: ① solve the MILP with w for the ice-free network → ② update icy segments from the solution and compute a new w → ③ blend w ← (1−λ)·w + λ·w_new with λ = 1/(k+2) → ④ stop when the selected set is the same twice in a row. Replacing w outright can make placements oscillate, so the update weight decays over iterations. This is the standard method for the route-choice/congestion loop in traffic assignment.
 - The app caps iterations at 15 and records convergence and the iteration count for each result. Because the MILP is a 0/1 problem, convergence theorems for continuous MSA do not apply directly.
 
 ### 4.4 Recommended δ range — Pareto knee and 5% cap
 
-- **Pareto optimality**: slope-risk prevention (benefit) and downstream risk reduction conflict. Sweeping δ from 0 to 12 traces placements where improving one requires giving up the other: the Pareto front.
-- **Lower bound = knee (Kneedle)**: the δ of the point farthest from the chord joining the two ends of the benefit-loss % vs. transfer-risk-reduction % curve (Satopää et al. 2011). Below it, cheap reductions in transfer risk are left on the table.
-- **Upper bound = largest δ with ≤ 5% benefit loss**: the largest δ whose slope-risk prevention is no more than 5% below δ = 0. The 5% is a policy tolerance set by the authors so the cables' primary purpose is barely compromised; changing it moves only the upper bound.
+- **Pareto optimality**: slope-risk prevention (benefit) and downstream risk reduction conflict. Sweeping δ from 0 to 12 traces the set of placements in which improving one metric requires conceding the other: the Pareto front.
+- **Lower bound = knee (Kneedle)**: the δ of the point farthest from the chord joining the two ends of the benefit-loss % vs. transfer-risk-reduction % curve (Satopää et al. 2011). Below it, transfer-risk abatement available at little cost in benefit goes unused.
+- **Upper bound = largest δ with ≤ 5% benefit loss**: the largest δ whose slope-risk prevention is no more than 5% below δ = 0. The 5% is a policy tolerance set by the authors so the cables' primary purpose, preventing slope risk, is not materially compromised; adjusting it shifts only the upper bound.
 - **Rule**: if lower ≤ upper, the interval between them is the recommended range; if lower > upper, no δ satisfies both and the range is infeasible.
 
 **Reading the sensitivity screen**
@@ -254,8 +254,8 @@ s.t. Σᵢ lengthᵢ · COST_PER_M · xᵢ ≤ B          (1) budget
 | **Proposed (δ = 4)** | **98** | **2,959.1** | **13** | **124.2** |
 
 - The slope criterion favors steep, low-traffic segments and the traffic criterion favors gentle slopes; both miss the top expected-slip segments.
-- Risk × traffic (δ = 0) has the largest benefit but 38 boundaries, giving the highest downstream transfer risk.
-- The proposed placement gives up 7.1% of the δ = 0 benefit to cut risk boundaries from 38 to 13 and downstream transfer risk by 71.3%.
+- Risk × traffic (δ = 0) yields the largest benefit but leaves 38 boundaries, producing the highest downstream transfer risk.
+- The proposed placement concedes 7.1% of the δ = 0 benefit to resolve risk boundaries from 38 to 13 and abate downstream transfer risk by 71.3%.
 
 ### 5.3 Relocation scenarios
 
@@ -269,22 +269,22 @@ s.t. Σᵢ lengthᵢ · COST_PER_M · xᵢ ≤ B          (1) budget
 | Risk boundaries | 17 | 13 | 11 (app: 10) |
 | Downstream transfer risk (vs. current) | — | −28% | −44% |
 
-- With the same budget, the benefit rises 12.7-fold; segments roughly triple while boundaries fall from 17 to 13.
-- Picking chokepoints (risk × traffic) first means about 4.6× more people pass over the same length of heating.
-- The 97 segments shared by both scenarios are the first priority; a 30% budget increase adds 15 more.
-- The reduction in downstream transfer risk depends on the baseline: −28% vs. current and −71.3% vs. the δ = 0 placement (S1).
+- With the same budget, the benefit reaches 12.7 times the current level; although the selected segments roughly triple, only 13 boundaries remain, down from 17.
+- Prioritizing chokepoints where risk and traffic overlap puts about 4.6× more pedestrians on the same installed length.
+- The 97 segments shared by both scenarios are the first priority; a 30% budget top-up selects 15 more.
+- The abatement of downstream transfer risk depends on the baseline: −28% vs. current and −71.3% vs. the δ = 0 placement (S1).
 
 ### 5.4 Sensitivity
 
-- On the app grid (22 budgets × 13 δ values), budgets of about KRW 0.9–2.2 billion (including the current 1.853 billion) have both bounds at δ = 2, so the recommendation is stable. At the current budget, δ = 3 already loses 5.08% of benefit, exceeding the cap.
-- Above about KRW 2.3 billion, the upper bound drops to δ = 1.5 while the knee rises to δ = 3–5, so the range is infeasible. With more heated segments, removing boundaries requires extending into low-benefit connecting segments.
-- Below about KRW 0.9 billion, including or dropping a single segment swings the result, so rows vary irregularly.
-- Presentation S1 (δ = 4) cuts downstream risk more aggressively than the recommended range (7.1% benefit loss).
+- On the app grid (22 budgets × 13 δ values), budgets of about KRW 0.9–2.2 billion (including the current 1.853 billion) have both bounds at δ = 2, so the recommendation is stable. At the current budget, δ = 3 already concedes 5.08% of benefit, exceeding the cap.
+- Above about KRW 2.3 billion, the upper bound tightens to δ = 1.5 while the knee shifts out to δ = 3–5, so the range is infeasible. As heated segments expand, resolving boundaries requires continuous installation into low-benefit connecting segments.
+- Below about KRW 0.9 billion, whether a single segment is included dictates the result, so outcomes vary irregularly across budgets.
+- Presentation S1 (δ = 4) suppresses downstream risk more aggressively than the recommended range (7.1% benefit loss).
 
 ### 5.5 Addition (keep current heating)
 
-- The medium preset (+KRW 0.5 billion, δ 2) adds 26 segments (0.56 km).
-- Slope-risk prevention reaches 1,839, 7.9× the current level; risk boundaries fall from 17 to 15 and downstream transfer risk from 173.3 to 110.3 (−36%).
+- The medium preset (+KRW 0.5 billion, δ 2) selects 26 additional segments (0.56 km).
+- Slope-risk prevention reaches 1,839, 7.9× the current level; two risk boundaries are resolved (17 → 15) and downstream transfer risk is abated by 36% (173.3 → 110.3).
 
 ## 6. Data Processing and Error
 
@@ -303,8 +303,8 @@ WinterLab MAA, 58 sessions → empirical distribution P(MAA < θ)
 ### 6.2 Slope — digital topographic map
 
 - **Map sheets**: each 1:1,000 sheet is a tile of about 440 m × 500–555 m; Seoul is covered by 2,489 sheets (zip files containing ESRI Shapefiles, EPSG:5186).
-- **Layers used**: contours (`N1L_F0010000`, attribute "contour value") and spot heights (`N1P_F0020000`, attribute "value") only. Both are 2D geometries with elevation stored as an attribute.
-- **Point cloud**: spot heights are used as is; each contour vertex is tagged with its contour value to form (lon, lat, elevation) points, and all 2,489 sheets are merged.
+- **Layers used**: contours (`N1L_F0010000`, attribute "contour value") and spot heights (`N1P_F0020000`, attribute "value") only. Both layers are 2D geometries with elevation recorded as an attribute value.
+- **Point cloud**: spot heights are used as is; each contour vertex is tagged with its contour value and converted to a (lon, lat, elevation) point, and all 2,489 sheets are merged.
 - **Interpolation**: grid-indexed adaptive IDW (inverse distance squared, 40 m radius) estimates elevations at both ends of each link; slope = |Δelevation| ÷ horizontal distance.
 - **Coverage**: 99.6% of link midpoints (179,775 / 180,460) fall inside a map sheet; 96.8% of links have a slope value.
 
@@ -320,7 +320,7 @@ WinterLab MAA, 58 sessions → empirical distribution P(MAA < θ)
 
 ### 6.3 Road type — OpenStreetMap
 
-- TBGIS road links carry only a link ID and road code with no road class, so OSM `highway` tags are transferred by spatial matching (`scripts/classify_road_type.py`).
+- TBGIS road links carry only a link ID and road code with no road class, so OSM `highway` tags are transplanted by spatial matching (`scripts/classify_road_type.py`).
 - OSM roads are resampled to points about every 25 m; for each TBGIS link, up to five sample points take a majority vote of OSM classes within 30 m.
 
 | Type | OSM highway tags | Links | Share | Length |
@@ -397,7 +397,7 @@ Presentation figures were recomputed in code while building the app.
 | Data age and accuracy | Slopes are interpolated from contours; pedestrian volume is from 2016 | Slope error and data age can affect rankings | 1 m DEM or field measurement, recent pedestrian data, actual construction costs |
 | Icing probability | Equal icing conditions assumed for all segments | Priority differences from actual icing frequency are not captured | Combine temperature, solar radiation and surface condition into per-segment icing probability |
 | Scope | Alley pedestrian risk only; OSM-unclassified links (12.6%) excluded | Hard to generalize to investment priorities for the whole network | Extend candidates to arterials, combine pedestrian and vehicle benefits |
-| Existing winter maintenance | Effects of de-icers, labor and brine sprayers are not modeled | Benefit may be overstated where existing measures suffice | Add unit cost and effect per measure to choose among heating, brine spraying and nothing |
+| Existing winter maintenance | Effects of de-icers, labor and brine sprayers are not modeled | Benefit may be overstated where existing measures suffice | Incorporate unit cost and effect per measure to choose among heating, brine spraying and no treatment |
 | Slip probability | 58 sessions read from a figure, 1° steps; participants averaged 30 years old and knew the surface was icy | Likely underestimates real risk | Combine data from older adults |
 | Assumed values | Ice-avoidance factor 0.75 and 5% benefit-loss cap are set by the authors | 0.75: same solution over 0.05–0.75; 5%: moves the upper bound | Observe pedestrian avoidance, agree on a tolerance with the administration |
 
