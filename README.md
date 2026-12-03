@@ -1,268 +1,409 @@
-# 골목길 도로열선 최적 배치 시연 시스템
+# Optimal Placement of Heated Pavement in Alleys — Demo System
 
-> 제22회 한국대학생 산업공학 프로젝트 경진대회 발표
-> **「열선 융설수의 하류 위험전이 효과를 고려한 골목길 도로열선 최적 배치 — 보행자 중심 MILP 모형의 서울 성북구 적용」** 시연용 웹 앱
+**English** | [한국어](README.ko.md)
 
-![대상 지역 선택 화면](docs/images/01_target.jpg)
+> Presented at the 22nd Korean University Students' Industrial Engineering Project Competition
+> **"Optimal Placement of Road Heating Cables in Alleys Considering Downstream Risk Transfer from Snowmelt Water — A Pedestrian-Centered MILP Model Applied to Seongbuk-gu, Seoul"** (demo web app)
+>
+> 박태훈 · 최주찬 · 윤준호 · 윤예리 · HAONING REN
 
-## 목차
+**Live demo**: https://visualize-road-drjnb7ofsyd7bzuoyqxczn.streamlit.app/ (the interface is in Korean)
 
-1. [개요](#1-개요)
-2. [배경 및 문제 정의](#2-배경-및-문제-정의)
-3. [시연 화면 구성](#3-시연-화면-구성)
-4. [모형 및 평가지표](#4-모형-및-평가지표)
-5. [주요 결과](#5-주요-결과)
-6. [발표 수치 점검](#6-발표-수치-점검)
-7. [데이터](#7-데이터)
-8. [한계](#8-한계)
-9. [실행 및 운영](#9-실행-및-운영)
-10. [폴더 구조](#10-폴더-구조)
+![Study area selection](docs/images/01_target.jpg)
+
+## Contents
+
+1. [Overview](#1-overview)
+2. [Background and Problem](#2-background-and-problem)
+3. [Demo Screens](#3-demo-screens)
+4. [Methodology](#4-methodology)
+5. [Key Results](#5-key-results)
+6. [Data Processing and Error](#6-data-processing-and-error)
+7. [Reconciliation with the Presentation](#7-reconciliation-with-the-presentation)
+8. [Limitations and Future Work](#8-limitations-and-future-work)
+9. [Running and Operations](#9-running-and-operations)
+10. [Folder Structure](#10-folder-structure)
 
 ---
 
-## 1. 개요
+## 1. Overview
 
-| 항목 | 내용 |
+| Item | Description |
 |---|---|
-| 목적 | 발표의 데이터 흐름과 분석 결과를 실제 화면으로 시연 |
-| 대상 지역 | 서울특별시 성북구 정릉2동·정릉3동·성북동·돈암2동 (골목길 1,190 링크, 최적화 후보 847구간) |
-| 진행 순서 | ⓪ 대상 지역 → ① 현행 진단 → ② 최적 배치(추가 설치 / 재배치) |
-| 역할 분담 | 방법론·핵심 기여·데이터 요약은 발표자료에서 설명, 앱에서는 데이터 흐름과 결과 확인 |
-| 구현 | Streamlit 단일 페이지, pydeck 지도, Altair 차트, pulp(CBC) MILP |
+| Purpose | Demonstrate the data flow and results of the presentation on live screens |
+| Problem | Place road heating cables while accounting for **downstream risk transfer**: water melted on a heated segment flows downhill and refreezes on the unheated segment below, moving pedestrian risk downstream |
+| Study area | Jeongneung 2-dong, Jeongneung 3-dong, Seongbuk-dong and Donam 2-dong in Seongbuk-gu, Seoul (1,190 alley links, 847 candidate segments, 718 candidate boundary pairs) |
+| Model | Budget-constrained MILP that maximizes prevented pedestrian slips and penalizes downstream boundary pairs |
+| Flow | ⓪ Study area → ① Current diagnosis → ② Optimal placement (relocation / addition) |
+| Stack | Streamlit single page, pydeck maps, Altair charts, pulp (CBC) MILP, sparse-matrix edge-current computation |
 
-- 이전의 분석용 화면(시각화·최적배치·설명 페이지)은 `analysis-mode` 브랜치에 보존함.
+- The methodology and contributions are explained in the slides; the app is used to walk through the data and results.
+- The earlier analysis screens (visualization, optimization, explanation pages) are kept on the `analysis-mode` branch.
 
-## 2. 배경 및 문제 정의
+## 2. Background and Problem
 
-### 2.1 현황
+### 2.1 Current state of road heating in Seoul
 
-- 서울시 도로열선 설치 규모는 최근 5년간 약 8.8배 증가함.
-- 경사도 5.56% 이상 위험군 골목길 1,395.6 km 중 열선 설치 비율은 약 4%에 불과함.
-- 결빙취약구간 지정은 대형도로에 약 4배 편중되어 있으며, 선정 기준이 차량 사고 건수이므로 보행자 낙상 위험이 반영되지 않음.
+- Winter falls concentrate among older adults: 42.6% of fall patients aged 65+ are injured in winter (KDCA data).
+- On an icy 5.56% slope, 41.4% of pedestrians slip; even on flat ice, 15.5% slip (WinterLab experiments, Dadkhah et al. 2026).
+- Alleys and sidewalks are hard for snow-removal equipment to reach, so reactive measures (de-icers, manual labor) are limited. Heating cables are a preventive measure: surface sensors detect temperature and humidity and switch the system on automatically when snow falls.
+- The number of heating installations in Seoul grew about 8.8-fold over the last five years.
+- Yet of the 1,395.6 km of at-risk alleys (slope ≥ 5.56%), only about 56 km (4.05%) are protected by heating.
+- Installation costs about KRW 1.5 billion per 1.7 km (one 3 m lane), plus about KRW 40 million per year in electricity (Eunpyeong Citizen News, 2023). Not every risky segment can be covered, so prioritization is needed.
 
-### 2.2 하류 위험전이
+> At-risk alley: an alley with slope ≥ 5.56% (1/18), the maximum access-route gradient in Annex 1 of the Enforcement Rule of Korea's Act on Guarantee of Promotion of Convenience of Persons with Disabilities, the Aged and Pregnant Women, applied here as a pedestrian-risk threshold.
 
-- 열선이 녹인 융설수는 경사를 따라 흘러 열선이 없는 하류 구간에서 재결빙됨. 본 과제는 이를 **하류 위험전이**로 정의함.
-- 서울 전역의 현행 열선에서 상류에만 열선이 설치된 **경계쌍**은 1,308쌍임.
-- 대상 지역에서 경계 하류 구간은 일반 골목길보다 평균 경사도가 1.75배, 평균 낙상 확률이 1.47배 높음(앱 ① 현행 진단 기준).
+### 2.2 Prior work and our contribution
 
-### 2.3 접근
-
-- 보행자 **기대 미끄러짐**(낙상 확률 × 유동인구)을 편익으로 하여 열선 위치를 선정함.
-- 동시에 하류 경계쌍에 벌점을 부과하여 하류 전이위험을 줄이는 배치를 탐색함.
-- 결과는 동일 예산에서 경사위험 방지는 크고 하류 전이위험은 작은 배치안으로 제시함.
-
-## 3. 시연 화면 구성
-
-화면 상단의 단계 버튼(⓪·①·②)으로 발표 흐름에 따라 이동함. 각 단계 하단의 다음 단계 버튼을 누르면 화면이 맨 위로 이동함. 그림·표의 ⓘ 표시에 마우스를 올리면 출처·정의·기준이 표시됨.
-
-### 3.1 ⓪ 대상 지역
-
-- 시·도 → 자치구 → 행정동 순으로 선택함. 행정동은 체크박스 목록으로 복수 선택하며, 선택 없음은 구 전체를 의미함.
-- 기본값은 발표 대상지(성북구 4개동)이며, 각 단계 옆에 데이터 준비 상태를 표시함.
-- 자료 목록(현행 열선·경사도·결빙취약구간·유동인구)에 보유 여부와 제공처 링크를 표시함. '필요' 배지 클릭 시 필요 정보와 요청 기관을 팝업으로 안내함.
-- 분석 조건(도로 유형·유동인구 시간대·연령대)은 현재 골목길·평일 06~11시·전체만 계산 가능하며, 차량 도로 등은 향후 자료 결합을 위한 선택지로 둠.
-
-### 3.2 ① 현행 진단
-
-| 절 | 내용 |
-|---|---|
-| 1. 현행 열선 실태 | 서울 전역 지도(그림 1), 대상 지역 지도(그림 2), 핵심 지표 4종, 경계 하류와 일반 골목길의 경사도·낙상 확률 분포(그림 3) |
-| 2. 골목길 경사 현황 | 경사 구간별 연장과 열선 설치 비율, 경사별 낙상 확률, 행정동별 위험군 골목길 |
-| 3. 문제 구간 현장 확인 | 편의시설 인접 고통행 미설치 구간 · 저통행 설치 구간 · 하류 위험전이 경계쌍의 지도와 로드뷰 사진 카드 |
-| 4. 위험군 골목길 전면 설치 시 | 단가 입력과 예산 슬라이더에 따른 위험군 커버리지·기대 미끄러짐 방지 곡선, 설치 길이·연간 전기료(브라우저 내 계산으로 즉시 반응) |
-
-![현행 열선 실태](docs/images/02_diagnosis.jpg)
-
-![골목길 경사 현황](docs/images/03_slope.jpg)
-
-![문제 구간 현장 확인](docs/images/04_problem.jpg)
-
-![위험군 골목길 전면 설치 시](docs/images/05_full_install.jpg)
-
-- 대상 지역 지도의 경계쌍 하류(남색 원)에 마우스를 올리면 현장 사진이, 클릭하면 사진과 수치(경사도·낙상 확률·하류 유동인구·기대 미끄러짐) 상세가 표시됨.
-- 편의시설 위치는 OpenStreetMap 자료(`data/demo_poi.csv`, 약국 제외)를 사용함.
-
-### 3.3 ② 최적 배치
-
-최적 배치는 유동인구가 결합된 발표 대상지에 한해 제공함. 방식은 추가 설치와 재배치의 두 가지임.
-
-- 방식 선택 옆 '＋ 시나리오 추가' 버튼으로 두 방식 공통의 사용자 시나리오를 추가함. 팝업에서 방식(재배치 / 추가 설치), 예산, δ, 이름을 지정하며, 추가 시 해당 방식 화면으로 이동하고 시나리오 비교에 함께 표시됨.
-
-#### (1) 추가 설치 — 현행 열선 유지
-
-- 현행 열선을 고정한 상태에서 추가 예산과 전이위험 가중치 δ를 선택하면 MILP를 풀어 신규 구간을 선정함.
-- 추천안은 목표별(편익 우선 · 경계 감소 우선) × 규모별(소규모 2억 · 보통 5억 · 대규모 18.53억) 6종으로 제공하며, 선택 시 예산·δ 슬라이더에 반영됨.
-
-| 추천안 | 편익 우선 (위험경계 현행 이하 유지) | 경계 감소 우선 (위험경계 최소화) |
+| Aspect | Prior research / administrative criteria | This study |
 |---|---|---|
-| 소규모 · 추가 2억 | δ 3 · 경계 17 → 15 | δ 8 · 경계 17 → 12 |
-| 보통 · 추가 5억 | δ 2 · 경계 17 → 15 | δ 6 · 경계 17 → 13 |
-| 대규모 · 추가 18.53억 | δ 4 · 경계 17 → 14 | δ 8 · 경계 17 → 12 |
+| Target | Arterial roads, vehicles | Alleys, pedestrians |
+| Risk metric | Vehicle crash counts, traffic volume (AADT) | Expected pedestrian slips |
+| Spatial unit | Individual segments | Segments plus interaction between adjacent segments (downstream risk transfer) |
 
-- 추가 설치 구간은 위치 기준 최대 5개 권역으로 묶어 원으로 표시함. 권역 이름표에 설치 전후 경계쌍 수를 표기하며, 경계가 감소한 권역은 굵은 원으로 강조함.
+- Prior icing-risk studies choose vulnerable segments from weather variables (temperature, snowfall, sunshine hours) and measure exposure by traffic volume. The Seoul Institute (2022-TR-07) selected 35 snow-removal-vulnerable administrative dongs, but at the dong level rather than road segments, and using resident population density rather than traffic.
+- Designated icing-vulnerable sections are skewed about 4× toward arterial roads: arterials are 7% of Seoul's roads but 28.2% of designations.
+- Refreezing countermeasures appear only in design guides (ASHRAE Handbook Ch.52) and construction standards (PPI technical notes); downstream and adjacent segments are not considered when choosing where to install (e.g., a reply at the Eunpyeong-gu council).
 
-![추가 설치](docs/images/06_addition.jpg)
+### 2.3 Downstream risk transfer
 
-#### (2) 재배치 — 발표 S1·S2
+- Snowmelt from a heated segment flows downhill and refreezes on the unheated segment below. We call this **downstream risk transfer**.
+- A **boundary pair** is a pair of adjacent alley segments where only the upstream segment is heated (both segments are alleys, midpoint elevation difference ≥ 2 m).
+- Across Seoul there are 55,620 adjacent alley pairs with a drop of ≥ 2 m. Of the 2,079 pairs with heating upstream, 1,308 (62.9%) leave the downstream segment unheated.
+- Citywide, downstream boundary alleys (1,194) are 1.80× steeper (7.18% vs 3.99%) and have a 1.54× higher mean slip probability (0.428 vs 0.278) than ordinary alleys (129,938).
+- In the study area there are 70 heated/unheated boundaries; 51 have an elevation difference ≥ 2 m, and 17 of those are "heated above, unheated below" boundary pairs.
 
-- 현행 열선을 후보에서 제외하고 예산 전체로 재선정한 결과임. 결과는 예산 × δ 전수 탐색 결과(`data/sensitivity_grid.parquet`)에서 조회함.
-- 시나리오는 S1(예산 동결, δ = 4)과 S2(예산 +30%, δ = 5)임.
-- δ = 0 배치와 제안 배치를 나란히 비교하며, 동일 권역 원에 경계 수와 감소량을 표기함.
+### 2.4 Study area selection
 
-![재배치](docs/images/07_relocation.jpg)
+- **Seongbuk-gu** has the longest at-risk alley length of Seoul's 25 districts (138.8 km). It has installed a lot of heating, but coverage relative to at-risk alleys is only 8.9%, ranking 19th (including arterial installations).
+- **Weak administrative coverage**: designated icing sections capture only 26.7% of sloped alleys, below the random-designation expectation (44.4%).
+- **Four dongs**: hillside neighborhoods on the slopes of Bukhansan and Bugaksan with a high share of at-risk alleys. They hold 41.7% of the district's at-risk alleys but only 21.4% of its icing designations (Jeongneung 2-dong has none).
 
-- **전략별 비교**: 경사 기준·통행량 기준·위험×통행량(δ = 0)이 각각 누락하는 기대 미끄러짐 상위 구간을 산점도로 표시하고, 예산별 효과 곡선과 선정 기준별 결과표를 제시함.
-- **민감도 분석**: 예산 × δ 히트맵과 예산별 권장 δ 범위(하한 = Kneedle 전환점, 상한 = 편익 손실 5% 이내 최대 δ)를 표시함. 하한·상한은 탐색 δ 격자(0~12, 13개 값) 중에서 결정되므로 현행 예산처럼 두 값이 같은 격자점(δ = 2)에 놓이면 범위가 한 값으로 표시됨. 바로 다음 격자점 δ = 3의 편익 손실은 5.08%로 5% 기준을 넘음.
+### 2.5 Approach
 
-![전략별 비교](docs/images/08_strategy.jpg)
+- Choose heating locations by **expected slips** (slip probability × pedestrian volume) as the benefit.
+- At the same time, penalize downstream boundary pairs to find placements with less downstream risk transfer.
+- Wind speed (cannot be collected per alley), temperature (little variation within a few km) and solar radiation (not significant in the analyses we reviewed) are excluded as selection factors.
+- Results are presented as placements that prevent more slope risk and leave less downstream risk for the same budget, with alternatives across budgets and the risk-transfer weight δ.
 
-![민감도 분석](docs/images/09_sensitivity.jpg)
+## 3. Demo Screens
 
-#### (3) 시나리오 비교
+The step buttons at the top (⓪, ①, ②) follow the presentation. The next-step button at the bottom of each step scrolls back to the top. Hover over the ⓘ icon next to a figure or table to see its source, definition and criteria.
 
-- 경사위험 방지(가로축) × 하류 전이위험(세로축) 평면에 현행·S1·S2와 사용자 시나리오를 표시함. 우하단일수록 우수함.
-- 동일 예산선과 전수 탐색 결과를 배경으로 표시하며, 우측에 지표별(경사위험 방지·위험경계·하류 전이위험) 비교 줄 차트를 둠.
+### 3.1 ⓪ Study area
 
-![시나리오 비교](docs/images/10_scenario.jpg)
+- Select city → district → administrative dong. Dongs are multi-selected from a checkbox list; selecting none means the whole district.
+- The default is the presentation study area (four dongs in Seongbuk-gu); data readiness is shown next to each step.
+- The data list (current heating, slope, icing sections, pedestrian volume) shows availability and source links. Clicking a "needed" badge opens a pop-up with the required information and the agency to request it from.
+- Analysis conditions (road type, time of day, age group) can currently be computed only for alleys, weekdays 06–11 h and all ages; other road types are placeholders for future data.
 
-## 4. 모형 및 평가지표
+### 3.2 ① Current diagnosis
 
-### 4.1 최적화 모형
+| Section | Content |
+|---|---|
+| 1. Current heating | Citywide map (Fig. 1) and study-area map (Fig. 2) side by side, four key indicators, slope and slip-probability distributions for downstream boundary vs. ordinary alleys (Fig. 3) |
+| 2. Alley slopes | Length and heating share by slope class, slip probability by slope, at-risk alleys by dong |
+| 3. Problem sites | Maps and street-view photo cards for unheated high-traffic segments, heated low-traffic segments and downstream boundary pairs |
+| 4. If all at-risk alleys were heated | Coverage and prevented-slip curves for a unit-cost input and budget slider, plus installed length and annual electricity cost. Computed in the browser for instant response; a "current budget" button restores the default |
+
+![Current heating](docs/images/02_diagnosis.jpg)
+
+![Alley slopes](docs/images/03_slope.jpg)
+
+![Problem sites](docs/images/04_problem.jpg)
+
+![If all at-risk alleys were heated](docs/images/05_full_install.jpg)
+
+- Map legends and notes are in ⓘ tooltips.
+- On the study-area map, hovering over a downstream boundary point (navy circle) shows a site photo; clicking shows the photo with details (slope, slip probability, downstream pedestrian volume, expected slips).
+- Amenity locations come from OpenStreetMap (`data/demo_poi.csv`, pharmacies excluded).
+
+### 3.3 ② Optimal placement
+
+Optimal placement is available only for the study area, where pedestrian volume is linked. There are two modes: relocation (default) and addition.
+
+- The "＋ Add scenario" button next to the mode selector adds a user scenario for either mode. In the pop-up you choose the mode (relocation / addition), budget, δ and a name; the app then switches to that mode and shows the scenario in the comparison chart. "Clear all" inside the pop-up removes user scenarios.
+
+#### (1) Relocation — presentation scenarios S1 and S2
+
+- Current heating is removed from the candidates and the whole budget is re-allocated. Results are looked up from the budget × δ grid search (`data/sensitivity_grid.parquet`).
+- Scenarios: S1 (budget frozen at KRW 1.853 billion, δ = 4) and S2 (budget +30%, KRW 2.410 billion, δ = 5).
+- The δ = 0 placement and the proposed placement are shown side by side, with boundary counts and reductions labeled on the same cluster circles.
+
+![Relocation](docs/images/07_relocation.jpg)
+
+- **Strategy comparison**: a scatter plot shows the top expected-slip segments missed by the slope criterion, the traffic criterion and risk × traffic (δ = 0), plus effect curves by budget and a results table by selection criterion.
+
+![Strategy comparison](docs/images/08_strategy.jpg)
+
+- **Sensitivity analysis**: a recommended-δ-range chart by budget and a budget × δ heatmap. See [4.4](#44-recommended-δ-range--pareto-knee-and-5-cap) for how to read them.
+
+![Sensitivity analysis](docs/images/09_sensitivity.jpg)
+
+#### (2) Addition — keep current heating
+
+- With current heating fixed, choosing an additional budget and δ solves the MILP to select new segments.
+- Six presets are provided: goal (benefit first / fewer boundaries) × size (small KRW 0.2 billion / medium 0.5 billion / large 1.853 billion). Selecting one sets the budget and δ sliders.
+
+| Preset | Benefit first (keep boundaries ≤ current) | Fewer boundaries (minimize boundaries) |
+|---|---|---|
+| Small · +KRW 0.2 bn | δ 3 · boundaries 17 → 15 | δ 8 · boundaries 17 → 12 |
+| Medium · +KRW 0.5 bn | δ 2 · boundaries 17 → 15 | δ 6 · boundaries 17 → 13 |
+| Large · +KRW 1.853 bn | δ 4 · boundaries 17 → 14 | δ 8 · boundaries 17 → 12 |
+
+- Added segments are grouped into up to five spatial clusters drawn as circles. Each label shows the boundary-pair count before and after; clusters with fewer boundaries are drawn with a thick circle.
+- Preset δ values were chosen by boundary count and follow a different rule from the 5% benefit-loss cap used for relocation.
+
+![Addition](docs/images/06_addition.jpg)
+
+#### (3) Scenario comparison
+
+- Current, S1, S2, user scenarios and the current setting (teal point) are plotted on a plane of slope-risk prevention (x) × downstream transfer risk (y). Lower right is better.
+- Equal-budget lines and the grid-search results are drawn in the background. In addition mode, the addition curve (solid, δ 0–8) and the relocation budget line for the same total budget (dashed) are drawn together to compare the two modes.
+- Strip charts on the right compare each indicator (slope-risk prevention, risk boundaries, downstream transfer risk).
+
+![Scenario comparison](docs/images/10_scenario.jpg)
+
+## 4. Methodology
+
+### 4.1 Parameters
+
+| Symbol | Definition | Source |
+|---|---|---|
+| riskᵢ | Slip probability at segment slope θᵢ | Empirical distribution of the maximum achievable angle (MAA) from 58 WinterLab icy-slope walking sessions, P(MAA < θᵢ): 0.414 at 5.56%, 1.0 at ≥ 21.3% |
+| flowᵢ | Pedestrian volume on the segment | Seoul's estimated pedestrian volume per 10 m road section (B030, Dec 2016), weekdays 06–11 h, summed per road link |
+| riskᵢ·flowᵢ | Expected slips | Amount prevented if heated (benefit) |
+| D | Candidate boundary pairs | Adjacent pairs where upstream i is ≥ 2 m higher than downstream j (718 pairs in the study area) |
+| wᵢⱼ | Transfer weight | Boundary pedestrian flow (edge current) × downstream slip probability |
+| δ | Risk-transfer weight | Strength of the penalty (user-set, explored over 0–12) |
+| COST_PER_M | Installation cost per meter | KRW 1.5 billion / 1,700 m ≈ KRW 882,000 |
+
+- **MAA distribution**: at the Toronto Rehabilitation Institute's WinterLab, the slope of an icy ramp was raised 1° at a time to find the steepest slope a person could walk up and down without slipping. We read 58 of 74 sessions from the paper's figure and use them as a step-shaped empirical distribution.
+- **Boundary flow (current-flow)**: the road network is treated as an electrical circuit with link conductance equal to the mean pedestrian volume at its two ends. Injecting current equal to each node's pedestrian volume, the total current through a link is the pedestrian flow across it (Newman's 2005 random-walk betweenness). The Laplacian is factorized once with a sparse LU decomposition and all sources are solved together.
+
+### 4.2 Optimization model
 
 ```
 max  Σᵢ riskᵢ·flowᵢ·xᵢ  −  δ · Σ_(i,j)∈D wᵢⱼ·bᵢⱼ
-s.t. Σᵢ lengthᵢ · COST_PER_M · xᵢ ≤ B          (예산)
-     bᵢⱼ ≥ xᵢ − xⱼ        ∀(i,j) ∈ D          (경계 발생 선형화)
+s.t. Σᵢ lengthᵢ · COST_PER_M · xᵢ ≤ B          (1) budget
+     bᵢⱼ ≥ xᵢ − xⱼ        ∀(i,j) ∈ D          (2) boundary linearization
      xᵢ ∈ {0,1},  bᵢⱼ ∈ [0,1]
 ```
 
-| 기호 | 정의 |
-|---|---|
-| riskᵢ | 구간 경사도 θᵢ에서의 낙상 확률. WinterLab 빙판 경사 보행 실험 58세션의 최대 안전 경사(MAA) 경험분포 P(MAA < θ). 경사도 5.56%에서 0.414, 21.3% 이상에서 1.0 |
-| flowᵢ | 서울시 10 m 도로구간 추정 유동인구(B030, 2016.12) 평일 06~11시 값의 도로링크 합산 |
-| riskᵢ·flowᵢ | 기대 미끄러짐. 열선 설치 시 방지되는 양(편익) |
-| D | 인접하며 상류 구간 i의 표고가 하류 구간 j보다 2 m 이상 높은 쌍의 집합(대상 지역 718쌍) |
-| wᵢⱼ | 전이 가중치. 경계 통행량 × 하류 낙상 확률 |
-| bᵢⱼ | 상류에만 열선이 설치된 경우 1이 되는 경계 변수 |
-| δ | 전이위험 가중치(벌점 계수) |
+- **MILP structure**: installation xᵢ is binary (847 variables) and boundary bᵢⱼ is continuous (718 variables). Because bᵢⱼ has a negative coefficient in the objective, the optimum sets bᵢⱼ = max(0, xᵢ − xⱼ), which is automatically 0 or 1. Declaring bᵢⱼ continuous adds no integer variables.
+- **No LP relaxation**: the budget constraint is a knapsack, so relaxing xᵢ gives fractional solutions. At the study-area scale, CBC branch-and-bound finds the optimum in about one second.
 
-- 경계 통행량은 도로망을 전기 회로로 보고 유동인구를 흘렸을 때의 엣지 전류(current-flow, Newman 2005)로 계산함. 배치에 따라 통행이 변하므로 반복 계산(MSA)으로 고정점을 구함.
-- 경계 제약은 max(0, xᵢ − xⱼ)를 부등식 하나로 선형화한 것으로, bᵢⱼ를 연속변수로 두어도 해가 0 또는 1로 결정됨.
+### 4.3 Icing and the fixed point (MSA)
 
-### 4.2 평가지표
+- **Icing**: unheated sloped candidate segments are assumed to be icy, and links touching them have their conductance multiplied by 0.75 (`A_RES` in `utils/milp.py`). This models pedestrians partly avoiding icy streets. The selected solution does not change for values between 0.05 and 0.75.
+- **Circular dependency**: a change in placement changes which segments are icy, which changes pedestrian flow and w, which changes the optimal placement again. We need a fixed point where placement and flow are consistent.
+- **MSA (Method of Successive Averages)**: ① solve the MILP with w for the ice-free network → ② set icy segments from the solution and compute a new w → ③ blend w ← (1−λ)·w + λ·w_new with λ = 1/(k+2) → ④ stop when the selected set is the same twice in a row. Replacing w outright can make placements oscillate, so the update step shrinks over iterations. This is the standard method for the route-choice/congestion loop in traffic assignment.
+- The app caps iterations at 15 and records convergence and the iteration count for each result. Because the MILP is a 0/1 problem, convergence theorems for continuous MSA do not apply directly.
 
-| 지표 | 정의 | 방향 |
+### 4.4 Recommended δ range — Pareto knee and 5% cap
+
+- **Pareto optimality**: slope-risk prevention (benefit) and downstream risk reduction conflict. Sweeping δ from 0 to 12 traces placements where improving one requires giving up the other: the Pareto front.
+- **Lower bound = knee (Kneedle)**: the δ of the point farthest from the chord joining the two ends of the benefit-loss % vs. transfer-risk-reduction % curve (Satopää et al. 2011). Below it, cheap reductions in transfer risk are left on the table.
+- **Upper bound = largest δ with ≤ 5% benefit loss**: the largest δ whose slope-risk prevention is no more than 5% below δ = 0. The 5% is a policy tolerance set by the authors so the cables' primary purpose is barely compromised; changing it moves only the upper bound.
+- **Rule**: if lower ≤ upper, the interval between them is the recommended range; if lower > upper, no δ satisfies both and the range is infeasible.
+
+**Reading the sensitivity screen**
+
+| Chart | Mark | Meaning |
 |---|---|---|
-| 경사위험 방지 | 선정 구간 기대 미끄러짐의 합(Σ 낙상 확률 × 평균 유동인구). 결빙 일수를 반영하지 않으므로 배치 간 상대 비교 지표로 해석함 | 클수록 우수 |
-| 위험경계 | 배치 후 남는 경계쌍 수 | 작을수록 우수 |
-| 하류 전이위험 | 남는 경계마다 하류 유동인구 × 하류 낙상 확률의 합(발표 표와 동일 기준) | 작을수록 우수 |
+| Recommended range | Red solid line / grey dashed line | δ lower bound (knee) / δ upper bound (5% benefit loss) |
+| | Pink area | Recommended range (lower ≤ δ ≤ upper) |
+| | Grey area | Infeasible (lower > upper): a budget band where the two criteria conflict, not a recommendation |
+| | Vertical dotted line | Current budget |
+| Heatmap (rows = budget, columns = δ) | Cell color | Downstream transfer-risk reduction (%) |
+| | Thick-bordered cell | Lower bound (knee) |
+| | Black dot | Upper bound (last δ within 5% loss) |
+| | Faded cells | Benefit loss above 5% |
+| | White circle | Current app setting |
 
-## 5. 주요 결과
+- Within a heatmap row, if the bordered cell is at or left of the black dot, the cells between them are the recommended range; if the bordered cell is right of the dot (inside the faded area), the range is infeasible.
 
-### 5.1 현행 진단 (대상 지역)
+### 4.5 Evaluation metrics
 
-| 지표 | 값 |
+| Metric | Definition | Better |
+|---|---|---|
+| Slope-risk prevention | Sum of expected slips on selected segments (Σ slip probability × pedestrian volume). Does not account for icing days, so it is a relative measure for comparing placements | Higher |
+| Risk boundaries | Number of boundary pairs left after placement | Lower |
+| Downstream transfer risk | Sum over remaining boundaries of downstream pedestrian volume × downstream slip probability (same basis as the presentation table) | Lower |
+
+## 5. Key Results
+
+### 5.1 Current diagnosis (study area)
+
+| Indicator | Value |
 |---|---|
-| 하류 방치 비율 | 51.5% |
-| 위험군 골목길 | 22.50 km |
-| 위험군 열선 커버리지 | 8.3% |
-| 현행 경사위험 방지 | 233.7 |
+| Share of heating left with unheated downstream (study area) | 51.5% (62.9% citywide) |
+| At-risk alleys | 22.50 km |
+| Heating coverage of at-risk alleys | 8.3% |
+| Current slope-risk prevention | 233.7 |
+| Downstream boundary vs. ordinary alleys | Mean slope 1.75×, mean slip probability 1.47× |
 
-### 5.2 선정 기준별 비교 (예산 18.53억 = 현행 예산)
+### 5.2 Comparison by selection criterion (budget KRW 1.853 bn = current budget, about 2,100 m of heating)
 
-| 선정 기준 | 구간 | 경사위험 방지 | 위험경계 | 하류 전이위험 |
+| Criterion | Segments | Slope-risk prevention | Risk boundaries | Downstream transfer risk |
 |---|---:|---:|---:|---:|
-| 현행 실태 | 34 | 233.7 | 17 | 173.3 |
-| 경사 기준 | 79 | 1,156.3 | 57 | 236.3 |
-| 통행량 기준 | 52 | 2,328.9 | 6 | 90.0 |
-| 위험×통행량 (δ = 0) | 100 | 3,185.9 | 38 | 432.6 |
-| **제안 (δ = 4)** | **98** | **2,959.1** | **13** | **124.2** |
+| Current | 34 | 233.7 | 17 | 173.3 |
+| Slope only | 79 | 1,156.3 | 57 | 236.3 |
+| Traffic only | 52 | 2,328.9 | 6 | 90.0 |
+| Risk × traffic (δ = 0) | 100 | 3,185.9 | 38 | 432.6 |
+| **Proposed (δ = 4)** | **98** | **2,959.1** | **13** | **124.2** |
 
-- 경사 기준은 저통행 급경사, 통행량 기준은 완경사 구간에 편중되어 기대 미끄러짐 상위 구간을 누락함.
-- 제안 배치는 δ = 0 대비 경사위험 방지 7.1% 감소로 위험경계를 38곳에서 13곳으로, 하류 전이위험을 71.3% 줄임.
+- The slope criterion favors steep, low-traffic segments and the traffic criterion favors gentle slopes; both miss the top expected-slip segments.
+- Risk × traffic (δ = 0) has the largest benefit but 38 boundaries, giving the highest downstream transfer risk.
+- The proposed placement gives up 7.1% of the δ = 0 benefit to cut risk boundaries from 38 to 13 and downstream transfer risk by 71.3%.
 
-### 5.3 추가 설치 (현행 열선 유지)
+### 5.3 Relocation scenarios
 
-- 보통 추천안(추가 5억, δ 2) 기준 26구간(0.56 km)을 추가함.
-- 경사위험 방지는 1,839로 현행의 7.9배이며, 위험경계는 17곳에서 15곳, 하류 전이위험은 173.3에서 110.3(−36%)으로 감소함.
+| Indicator | Current | S1 · budget frozen | S2 · budget +30% |
+|---|---:|---:|---:|
+| Budget | KRW 1.853 bn | KRW 1.853 bn | KRW 2.410 bn |
+| δ | — | 4 | 5 |
+| Segments | 34 | 98 | 112 (app: 110) |
+| Slope-risk prevention | 233.7 | 2,959.1 | 3,160.6 (app: 3,170.7) |
+| vs. current | 1× | 12.7× | 13.5× |
+| Risk boundaries | 17 | 13 | 11 (app: 10) |
+| Downstream transfer risk (vs. current) | — | −28% | −44% |
 
-## 6. 발표 수치 점검
+- With the same budget, the benefit rises 12.7-fold; segments roughly triple while boundaries fall from 17 to 13.
+- Picking chokepoints (risk × traffic) first means about 4.6× more people pass over the same length of heating.
+- The 97 segments shared by both scenarios are the first priority; a 30% budget increase adds 15 more.
+- The reduction in downstream transfer risk depends on the baseline: −28% vs. current and −71.3% vs. the δ = 0 placement (S1).
 
-앱 구현 과정에서 발표 수치를 코드로 재계산한 결과임.
+### 5.4 Sensitivity
 
-| 항목 | 발표 | 앱 | 비고 |
-|---|---|---|---|
-| 하류 전이위험 | 정의는 경계 통행량 기준, 표 수치는 하류 유동인구 기준 | 두 값 모두 계산, 표 기준으로 표시 | 정의와 계산 기준 불일치 |
-| S1 (δ = 4) 편익 손실 | 7.1% | 7.1% | 발표 자체의 상한 기준(5%) 초과. 현행 예산의 권장 δ는 2(하한·상한 일치) |
-| S2 (+30%, δ = 5) | 112구간 · 3,160.6 · 경계 11 | 110구간 · 3,170.7 · 경계 10 | MSA 8회 미수렴, 10회 수렴. 앱 기본 반복 15회 |
-| 경사 기준 그리디 | 78구간 · 1,121.8 · 경계 59 | 79구간 · 1,156.3 · 경계 57 | 발표는 출발점 200개 근사, 앱은 전체 출발점 사용 |
-| 커버리지(12쪽) | 7.1% / 8.0% | 재현 불가 | 후보·골목·전체 연장 기준 모두 불일치. 정의 확인 필요 |
+- On the app grid (22 budgets × 13 δ values), budgets of about KRW 0.9–2.2 billion (including the current 1.853 billion) have both bounds at δ = 2, so the recommendation is stable. At the current budget, δ = 3 already loses 5.08% of benefit, exceeding the cap.
+- Above about KRW 2.3 billion, the upper bound drops to δ = 1.5 while the knee rises to δ = 3–5, so the range is infeasible. With more heated segments, removing boundaries requires extending into low-benefit connecting segments.
+- Below about KRW 0.9 billion, including or dropping a single segment swings the result, so rows vary irregularly.
+- Presentation S1 (δ = 4) cuts downstream risk more aggressively than the recommended range (7.1% benefit loss).
 
-## 7. 데이터
+### 5.5 Addition (keep current heating)
 
-### 7.1 처리 과정
+- The medium preset (+KRW 0.5 billion, δ 2) adds 26 segments (0.56 km).
+- Slope-risk prevention reaches 1,839, 7.9× the current level; risk boundaries fall from 17 to 15 and downstream transfer risk from 173.3 to 110.3 (−36%).
+
+## 6. Data Processing and Error
+
+### 6.1 Pipeline
 
 ```
-수치지형도 1:1,000 → 등고선·표고점 → IDW 보간 → 링크 양 끝 표고 → 경사도
-TBGIS 도로링크 → OSM 도로유형 매칭 / 끝점 5 m 인접 / 낙차 ≥ 2 m 인접쌍 D
-열선 주소 → 정리 → VWorld 지오코딩 → 최단경로로 링크 매칭
-B030 유동인구 → 평일 06~11시 · 연령 '전체' → 링크 합산
-WinterLab MAA 58세션 → 경험분포 P(MAA < θ)
-→ seoul_links.parquet (서울 전역) · road_graph.json (4개동 1,190 링크)
-→ MILP 후보 = 골목길 ∩ 열선 미설치 (4개동 847구간)
+1:1,000 digital topographic map (2,489 sheets) → contours + spot heights → point cloud (lon, lat, elevation) → adaptive IDW → link-end elevations → slope → correction
+TBGIS road links (180,460) → spatial match to OSM highway tags → alley / arterial / ambiguous / unclassified
+Heating addresses ("start ~ end") → cleaning → VWorld geocoding → local shortest-path matching to links
+B030 pedestrian volume → weekday · 06–11 h · age "all" → summed per link
+WinterLab MAA, 58 sessions → empirical distribution P(MAA < θ)
+→ seoul_links.parquet (citywide) · road_graph.json (four dongs, 1,190 links)
+→ MILP candidates = alleys ∩ unheated (847 segments in the four dongs)
 ```
 
-- **경사도**: 수치지형도 2,489개 도엽의 등고선·표고점을 IDW로 보간하고, 도로링크 양 끝 표고 차를 거리로 나누어 산출함.
-- **도로 유형**: 서울시 TBGIS 180,460개 링크를 OSM 도로 분류와 공간 결합하여 골목길·대형도로·미분류로 구분함.
-- **열선**: '시점 ~ 종점' 주소 문자열을 정제한 뒤 VWorld 지오코딩으로 좌표화하고, 최단 경로를 따라 도로링크에 매칭함.
-- **결빙취약구간**: 50 m 이내 링크에 연결함.
-- **낙상 확률**: Dadkhah 외(2026) 그림에서 MAA 값을 판독하여 경험분포로 구성함.
+### 6.2 Slope — digital topographic map
 
-| 처리 단계 | 스크립트 |
+- **Map sheets**: each 1:1,000 sheet is a tile of about 440 m × 500–555 m; Seoul is covered by 2,489 sheets (zip files containing ESRI Shapefiles, EPSG:5186).
+- **Layers used**: contours (`N1L_F0010000`, attribute "contour value") and spot heights (`N1P_F0020000`, attribute "value") only. Both are 2D geometries with elevation stored as an attribute.
+- **Point cloud**: spot heights are used as is; each contour vertex is tagged with its contour value to form (lon, lat, elevation) points, and all 2,489 sheets are merged.
+- **Interpolation**: grid-indexed adaptive IDW (inverse distance squared, 40 m radius) estimates elevations at both ends of each link; slope = |Δelevation| ÷ horizontal distance.
+- **Coverage**: 99.6% of link midpoints (179,775 / 180,460) fall inside a map sheet; 96.8% of links have a slope value.
+
+| Error item | Value | Note |
+|---|---|---|
+| Elevation error σ_z | 4.19 m | Contour-level hold-out cross-validation |
+| Slope SE, short links (5–12 m) | ±48.2 pp | Larger for shorter links |
+| Slope SE after correction | 17.72 → 4.47 pp | Monotone-path extension + inverse-variance shrinkage |
+| vs. surveyed HD map | MAE 3.09 pp · RMSE 4.55 pp | 732 links, TIN-interpolated version |
+| Solution retention after correction | 78.6% | Risk boundaries 13 → 10 |
+
+- Individual link slopes carry large errors, so conclusions are drawn at the aggregate level and as comparisons between strategies.
+
+### 6.3 Road type — OpenStreetMap
+
+- TBGIS road links carry only a link ID and road code with no road class, so OSM `highway` tags are transferred by spatial matching (`scripts/classify_road_type.py`).
+- OSM roads are resampled to points about every 25 m; for each TBGIS link, up to five sample points take a majority vote of OSM classes within 30 m.
+
+| Type | OSM highway tags | Links | Share | Length |
+|---|---|---:|---:|---:|
+| Alley | residential, living_street, unclassified | 139,943 | 77.5% | ≈ 6,379 km |
+| Unclassified | no match within 30 m | 22,729 | 12.6% | ≈ 924 km |
+| Arterial | primary, secondary, trunk, motorway, etc. | 12,360 | 6.8% | ≈ 1,243 km |
+| Ambiguous | tertiary | 5,428 | 3.0% | ≈ 449 km |
+
+- Only alleys are candidates; unclassified links are conservatively excluded. Pedestrian-only tags such as footway and steps do not belong to any group.
+
+### 6.4 Heating — address geocoding
+
+- The source data (993 records) has no coordinates, only "start ~ end" address strings and lengths.
+- 1,590 cleaned addresses were geocoded with VWorld (1,436 succeeded, 90.3%), and start and end points were connected by local shortest paths to match road links.
+- Of the 993 records, 375 matched as full paths, 281 matched at endpoints only and 337 failed; heating is marked on 2,294 links (116.8 km, vs. about 140 km reported).
+
+### 6.5 Pedestrian volume · icing sections · slip probability
+
+- **Pedestrian volume**: B030 is joined to TBGIS by link ID; only weekday (day code 1), 06–11 h (time codes 1 and 2) and age "all" rows are summed.
+- **Icing sections**: the Ministry of the Interior and Safety's habitual icing sections are attached to links within 50 m.
+- **Slip probability**: MAA values were read from Fig. 1 of Dadkhah et al. (2026) to build the empirical distribution (`utils/risk.py`).
+
+| Step | Script |
 |---|---|
-| 도엽 파싱·경사 계산 | `parse_citywide_chunk.py`, `finish_citywide_slope_v2.py`, `verify_tile_coverage.py` |
-| 도로유형 분류 | `classify_road_type.py` |
-| 열선 매칭 | `heating_address_split_v2.py`, `geocode_heating_citywide.py` |
-| 데이터셋 구축 | `build_seoul_dataset.py`, `build_link_geom.py`, `build_road_graph.py` |
-| 모형 | `utils/risk.py`(낙상 확률), `utils/milp.py`(MILP·엣지 전류), `utils/region.py`(지역 결합·평가지표·추가 설치·전수 탐색) |
+| Map-sheet parsing, slope | `parse_citywide_chunk.py`, `finish_citywide_slope_v2.py`, `verify_tile_coverage.py` |
+| Road-type classification | `classify_road_type.py` |
+| Heating matching | `heating_address_split_v2.py`, `geocode_heating_citywide.py` |
+| Dataset build | `build_seoul_dataset.py`, `build_link_geom.py`, `build_road_graph.py` |
+| Model | `utils/risk.py` (slip probability), `utils/milp.py` (MILP, edge currents, MSA), `utils/region.py` (regional join, metrics, addition, grid search) |
 
-### 7.2 출처 및 이용 조건
+### 6.6 Sources and terms of use
 
-| 데이터 | 제공 · 취득처 | 원본 파일 | 앱 파일 (`data/`) | 시점 |
+| Data | Provider | Source file | App file (`data/`) | Date |
 |---|---|---|---|---|
-| 도로열선 설치현황 | 서울특별시 도로관리과 · [서울 열린데이터광장 OA-22584](https://data.seoul.go.kr/dataList/OA-22584/F/1/datasetView.do) | `자치구별 도로열선 설치현황_20260531.csv` | `heating_2026.csv` (원본, 993건) | 2026-05-31 |
-| 열선 주소 좌표 | 국토교통부 VWorld 지오코딩 API | — | `seoul_links.parquet`의 `heat` | 2026-09 |
-| 결빙취약구간 | 행정안전부 · 공공데이터포털 (상습 결빙구간) | `행정안전부_상습 결빙구간_20251107.csv` | `icing_zones.csv` (전국 3,358행, 서울만 사용) | 2025-11-07 |
-| 수치지형도 1:1,000 | 국토지리정보원 · 서울특별시 · [국토정보플랫폼](https://map.ngii.go.kr) | 도엽 2,489개 | 파생 경사·표고만 포함 | 2024~2025 |
-| 10 m 도로구간별 추정 유동인구 (B030) | 서울특별시 · 서울시 빅데이터캠퍼스 (반출 승인) | `result(4개 행정동 발췌자료).csv` | `flpop.csv` | 2016-12 |
-| 도로링크 | 서울특별시 · 서울시 빅데이터캠퍼스 (반출 승인) | `TBGIS_ROAD_LINK_FRM.shp` | `road_links.geojson` 외 파생 파일 | 2016-05 |
-| 도로 라인 · 도로유형 | OpenStreetMap 기여자 · Overpass API | `seoul_roads_raw.geojson` | `seoul_roads.geojson`, 링크별 `road_type` | 2026-05 |
-| 자치구 경계 | 통계청 센서스 경계 · [southkorea/seoul-maps](https://github.com/southkorea/seoul-maps) | `seoul_municipalities_geo_simple.json` | `seoul_gu.geojson` | 2013 |
-| 행정동 경계 | 행정안전부 고시 기준 · [vuski/admdongkor](https://github.com/vuski/admdongkor) | `HangJeongDong_ver20230701.geojson` | `seongbuk_dong.geojson`, `seodaemun_dong.geojson` | 2023-07-01 |
-| MAA 경험분포 | Dadkhah et al. (2026), *Applied Ergonomics* 131:104678 | 논문 Fig.1 판독 | `utils/risk.py` | — |
-| 편의시설 위치 | OpenStreetMap 기여자 · Overpass API | — | `demo_poi.csv` (323곳) | 2026-11 |
-| 로드뷰 사진 | 카카오맵 로드뷰 화면 캡처 (시연용) | — | `docs/demo_photos/*.jpg` | 2026-11 |
-| 배경 지도 | CARTO · OpenStreetMap / Esri World Imagery | 실시간 호출 | 미포함 | — |
+| Road heating installations | Seoul Metropolitan Government Road Management Division · [Seoul Open Data Plaza OA-22584](https://data.seoul.go.kr/dataList/OA-22584/F/1/datasetView.do) | `자치구별 도로열선 설치현황_20260531.csv` | `heating_2026.csv` (original, 993 records) | 2026-05-31 |
+| Heating address coordinates | MOLIT VWorld geocoding API | — | `heat` in `seoul_links.parquet` | 2026-09 |
+| Icing-vulnerable sections | Ministry of the Interior and Safety · Public Data Portal (habitual icing sections) | `행정안전부_상습 결빙구간_20251107.csv` | `icing_zones.csv` (3,358 nationwide rows, Seoul only used) | 2025-11-07 |
+| 1:1,000 digital topographic map | National Geographic Information Institute · Seoul · [NGII platform](https://map.ngii.go.kr) | 2,489 sheets | Derived slope and elevation only | 2024–2025 |
+| Estimated pedestrian volume per 10 m section (B030) | Seoul · Seoul Big Data Campus (export approved) | `result(4개 행정동 발췌자료).csv` | `flpop.csv` | 2016-12 |
+| Road links | Seoul · Seoul Big Data Campus (export approved) | `TBGIS_ROAD_LINK_FRM.shp` | `road_links.geojson` and derived files | 2016-05 |
+| Road lines · road type | OpenStreetMap contributors · Overpass API | `seoul_roads_raw.geojson` | `seoul_roads.geojson`, `road_type` per link | 2026-05 |
+| District boundaries | Statistics Korea census boundaries · [southkorea/seoul-maps](https://github.com/southkorea/seoul-maps) | `seoul_municipalities_geo_simple.json` | `seoul_gu.geojson` | 2013 |
+| Dong boundaries | Ministry of the Interior and Safety · [vuski/admdongkor](https://github.com/vuski/admdongkor) | `HangJeongDong_ver20230701.geojson` | `seongbuk_dong.geojson`, `seodaemun_dong.geojson` | 2023-07-01 |
+| MAA distribution | Dadkhah et al. (2026), *Applied Ergonomics* 131:104678 | Read from Fig. 1 | `utils/risk.py` | — |
+| Amenities | OpenStreetMap contributors · Overpass API | — | `demo_poi.csv` (323 places) | 2026-11 |
+| Street-view photos | Kakao Map Roadview screenshots (demo only) | — | `docs/demo_photos/*.jpg` | 2026-11 |
+| Base map | CARTO · OpenStreetMap / Esri World Imagery | Live tiles | Not included | — |
 
-- **도로열선 설치현황**: 공공누리 제4유형(출처표시·상업적 이용금지·변경금지). 원본은 수정 없이 보관하고 위치 정보만 결합하였으므로 변경금지 조건에 저촉되지 않는 것으로 판단함. 비상업적 학술 목적으로 사용하며 출처를 표기함.
-- **B030·TBGIS**: 빅데이터캠퍼스 반출 승인을 받은 집계 자료만 포함함.
-- **수치지형도**: 원본은 포함하지 않고 파생 경사·표고만 포함함. 출처는 '국토지리정보원·서울특별시 1/1,000 수치지형도'로 표기함.
-- **OpenStreetMap**: ODbL 라이선스에 따라 '© OpenStreetMap contributors'를 표기하며, 파생 도로유형 분류 배포 시 동일 조건을 적용함.
+- **Road heating installations**: Korea Open Government License Type 4 (attribution, non-commercial, no derivatives). The original is kept unmodified and only location data is joined, so we consider the no-derivatives condition respected. Used for non-commercial academic purposes with attribution.
+- **B030 · TBGIS**: only aggregated data approved for export by the Big Data Campus is included.
+- **Topographic map**: originals are not included, only derived slope and elevation. Credit: "NGII · Seoul 1:1,000 digital topographic map".
+- **OpenStreetMap**: "© OpenStreetMap contributors" under the ODbL; the derived road-type classification is distributed under the same terms.
 
-> 출처 표기 예: 본 저작물은 서울특별시가 공공누리 제4유형으로 개방한 '자치구별 도로열선 설치현황'을 이용하였으며, 해당 저작물은 서울 열린데이터광장(data.seoul.go.kr)에서 무료로 내려받을 수 있음.
+## 7. Reconciliation with the Presentation
 
-## 8. 한계
+Presentation figures were recomputed in code while building the app.
 
-- **검증**: 실제 낙상 발생 위치 기록이 없어 사고 감소 효과를 직접 검증하지 못함. 결과는 골목길 후보군 내 선정 전략 간 비교로 해석해야 함.
-- **자료 시점·정확도**: 경사도는 등고선 보간값, 유동인구는 2016년 자료이므로 오차와 시점 차이가 선정 순위에 영향을 줄 수 있음.
-- **결빙 조건**: 모든 구간의 결빙 조건을 동일하게 가정하여 구간별 결빙 빈도 차이를 반영하지 않음.
-- **범위**: 골목길 보행 위험만 대상으로 하며 대형도로·차량 편익, 제설제·인력 등 기존 제설 대응 효과는 반영하지 않음. 기존 대응이 충분한 구간에서는 편익이 과대평가될 수 있음.
-- **낙상 확률**: 논문 그림에서 74세션 중 58세션을 판독한 추정치로, 1도 단위 계단형임. 실험 참가자 평균 연령 30세, 빙판 인지 상태의 보행이므로 실제 위험보다 낮게 추정되었을 가능성이 큼. 구간 1회 통과 확률이므로 유동인구(인원)와 곱하여 사용함.
+| Item | Presentation | App | Note |
+|---|---|---|---|
+| Downstream transfer risk | Defined by boundary flow; table values use downstream pedestrian volume | Both computed; table basis shown | Definition and computation differ |
+| S1 (δ = 4) benefit loss | 7.1% | 7.1% | Exceeds the 5% cap; recommended δ at the current budget is 2 (lower = upper) |
+| S2 (+30%, δ = 5) | 112 segments · 3,160.6 · 11 boundaries | 110 segments · 3,170.7 · 10 boundaries | MSA not converged at 8 iterations, converged at 10; app default is 15 |
+| Slope-criterion greedy | 78 segments · 1,121.8 · 59 boundaries | 79 segments · 1,156.3 · 57 boundaries | Presentation approximated with 200 sources; app uses all sources |
+| Sensitivity grid | 100 budgets × 100 δ (10,000 points) | 22 budgets × 13 δ | The app looks up a reduced grid for speed |
+| Downstream boundary ratios | 1.80× · 1.54× | 1.75× · 1.47× | Presentation is citywide; app is the study area |
+| Coverage (S1 · S2) | 7.1% / 8.0% | Not reproduced | Does not match candidate, alley or total length; definition to be confirmed |
 
-## 9. 실행 및 운영
+## 8. Limitations and Future Work
 
-### 9.1 실행
+| Area | Limitation | Effect | Next step |
+|---|---|---|---|
+| Validation | No records of actual fall locations | Accident reduction is not verified directly; results compare strategies within alley candidates | Winter field observation |
+| Data age and accuracy | Slopes are interpolated from contours; pedestrian volume is from 2016 | Slope error and data age can affect rankings | 1 m DEM or field measurement, recent pedestrian data, actual construction costs |
+| Icing probability | Equal icing conditions assumed for all segments | Priority differences from actual icing frequency are not captured | Combine temperature, solar radiation and surface condition into per-segment icing probability |
+| Scope | Alley pedestrian risk only; OSM-unclassified links (12.6%) excluded | Hard to generalize to investment priorities for the whole network | Extend candidates to arterials, combine pedestrian and vehicle benefits |
+| Existing winter maintenance | Effects of de-icers, labor and brine sprayers are not modeled | Benefit may be overstated where existing measures suffice | Add unit cost and effect per measure to choose among heating, brine spraying and nothing |
+| Slip probability | 58 sessions read from a figure, 1° steps; participants averaged 30 years old and knew the surface was icy | Likely underestimates real risk | Combine data from older adults |
+| Assumed values | Ice-avoidance factor 0.75 and 5% benefit-loss cap are set by the authors | 0.75: same solution over 0.05–0.75; 5%: moves the upper bound | Observe pedestrian avoidance, agree on a tolerance with the administration |
+
+## 9. Running and Operations
+
+### 9.1 Run
 
 ```bash
 cd streamlit_app
@@ -271,78 +412,126 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-- 실행 환경: Python 3.10~3.13, Streamlit 1.40 이상.
-- `pulp`는 4.0 미만으로 고정함. 4.x는 CBC 솔버를 포함하지 않으며 변수 선언 방식이 달라 모형이 동작하지 않음. CBC 실행이 불가한 환경에서는 추가 설치가 효율 순 근사 계산으로 대체되며 화면에 해당 사실을 표시함.
-- 앱 실행에 필요한 자료는 모두 저장소에 포함됨. 배경 지도 타일만 인터넷이 필요하며, 오프라인 환경에서는 사이드바 '설정'에서 '간단 (인터넷 불필요)'을 선택하거나 다음과 같이 실행함.
+- Requirements: Python 3.10–3.13, Streamlit 1.40 or later.
+- `pulp` is pinned below 4.0. Version 4.x does not ship the CBC solver and declares variables differently, so the model does not run. Where CBC cannot run, addition falls back to an efficiency-ordered approximation and the screen says so.
+
+### 9.2 Offline use
+
+- All data needed by the app is in the repository; only base-map tiles need the internet.
+- Offline, choose "Simple (no internet needed)" under Settings → Base map in the sidebar, or run as below. The base map shows district boundaries and names only, and the sensitivity chart library (Vega) is loaded from `viz/vendor/`.
 
 ```bash
-ROAD_APP_BASEMAP=offline streamlit run app.py
+ROAD_APP_BASEMAP=offline streamlit run app.py --browser.gatherUsageStats false
 ```
 
-### 9.2 시연 속도 (계산 결과 캐시)
+- Offline, the Kakao Roadview links in tooltips do not open.
 
-- 추가 설치의 예산 × δ 72개 조합, 선정 기준별 결과, 예산별 효과 곡선을 `data/demo_cache/`에 미리 저장하여 저장소에 포함함.
-- 캐시가 있으면 계산 없이 즉시 조회하고, 없는 조합만 계산 후 저장함.
-- 자료나 모형 변경 시 다음 명령으로 재생성함(약 30초).
+**Running on a Windows PC without installation (USB)**
+
+To run on a Windows PC without Python, a folder can be built that bundles a standalone Python and the packages.
+
+```
+golmok_demo_usb/
+├─ 실행_run.bat      double-click → opens http://localhost:8501
+├─ python/          Python 3.11 for Windows + packages (python-build-standalone)
+└─ app/             copy of streamlit_app (without venv, .env, raw map sheets, archives)
+```
+
+```bash
+# 1) Standalone Python for Windows
+curl -L -o py.tar.gz https://github.com/astral-sh/python-build-standalone/releases/download/<release>/cpython-3.11.<x>+<release>-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+tar xzf py.tar.gz                      # → python/
+# 2) Windows wheels into python/Lib/site-packages
+pip install --platform win_amd64 --python-version 3.11 --implementation cp --abi cp311 \
+    --only-binary=:all: --target python/Lib/site-packages -r requirements.txt
+```
+
+- `실행_run.bat` sets `ROAD_APP_BASEMAP=offline` and runs `python\python.exe -m streamlit run app.py`. `app/.streamlit/config.toml` sets `headless = true` and `address = "localhost"` to skip the first-run e-mail prompt and the firewall warning.
+- Running directly from USB is slow; copy the folder to the PC first.
+
+### 9.3 Demo speed (result cache)
+
+- 72 budget × δ combinations for addition, results by selection criterion and effect curves by budget are precomputed in `data/demo_cache/` and committed.
+- Cached results are returned instantly; missing combinations are computed and saved.
+- After changing data or the model, regenerate (about 30 seconds):
 
 ```bash
 rm -rf data/demo_cache
-DEMO_WARM=1 streamlit run app.py      # ② 최적 배치를 한 번 열면 전체 조합을 계산·저장
+DEMO_WARM=1 streamlit run app.py      # opening ② once computes and saves all combinations
 ```
 
-### 9.3 민감도 분석 재계산
+### 9.4 Re-running the sensitivity analysis
 
-- 예산 22개 × δ 13개 전수 탐색 결과(`data/sensitivity_grid.parquet`·`.json`·`.html`)를 저장소에 포함하며, 앱은 이를 조회만 함.
-- 조건 변경 시 `streamlit_app` 폴더에서 다음 스크립트를 실행함. 앱 없이 열람 가능한 그림 보고서(`sensitivity_grid.html`)가 함께 생성됨.
+- The 22 budgets × 13 δ grid search (`data/sensitivity_grid.parquet`, `.json`, `.html`) is committed; the app only reads it.
+- To change conditions, run the script from `streamlit_app`. A standalone figure report (`sensitivity_grid.html`) is generated alongside.
 
 ```bash
-python3 scripts/run_sensitivity_grid.py                         # 발표 대상지
-python3 scripts/run_sensitivity_grid.py --budgets 60 --jobs 4   # 큰 격자를 4개 프로세스로
+python3 scripts/run_sensitivity_grid.py                         # presentation study area
+python3 scripts/run_sensitivity_grid.py --budgets 60 --jobs 4   # larger grid on 4 processes
 python3 scripts/run_sensitivity_grid.py --budget-range 5 50 --deltas 0,0.5,1,2,3,5,8,12
 ```
 
-- 현행 예산 18.53억에서 권장 δ의 하한과 상한은 모두 2임. 예산 24억 초과 시 전환점이 3~5로 상승하여 편익 5% 손실 지점을 넘음. 예산이 클수록 선정 구간과 경계가 늘어 더 큰 δ가 필요하며, 발표 S2의 δ = 5 선택과 일치하는 경향임.
+- The presentation's 100 × 100 grid (100 log-spaced budgets from 0.5% to 30% of KRW 35.17 billion × δ = 0 plus 99 log-spaced values from 0.02 to 12) reuses w per budget, bisects along the δ axis and runs on four processes.
 
-### 9.4 API 키 관리
+### 9.5 API keys
 
-- API 키는 코드에 기재하지 않고 환경변수로만 읽음(`utils/env.py`의 `get_secret`).
-- 앱 실행에는 키가 필요하지 않음. 열선 주소 재지오코딩 스크립트(`scripts/geocode_heating_*.py`)만 VWorld 키를 사용함.
-- `export VWORLD_API_KEY=발급받은키`로 지정하거나 `.env.example`을 `.env`로 복사하여 값을 입력함. `.env`와 `.streamlit/secrets.toml`은 커밋 대상에서 제외됨.
+- API keys are never written in code; they are read from environment variables only (`get_secret` in `utils/env.py`).
+- The app itself needs no key. Only the heating re-geocoding scripts (`scripts/geocode_heating_*.py`) use a VWorld key.
+- Set `export VWORLD_API_KEY=<your key>` or copy `.env.example` to `.env` and fill it in. `.env` and `.streamlit/secrets.toml` are excluded from commits.
 
-### 9.5 배포
+### 9.6 Deployment
 
-- Streamlit Community Cloud(share.streamlit.io)에서 저장소 `sqine/visualize-road`, 브랜치 `main`, 진입 파일 `app.py`, Python 3.12로 배포함.
-- `main` push 시 자동 재배포됨. 화면이 갱신되지 않으면 앱 관리 화면에서 Reboot을 실행함.
-- 링크 공유 시 미리보기 이미지는 Community Cloud가 하루 1회 앱 화면을 자동 캡처하여 생성함(코드로 지정 불가, 갱신에 최대 24시간 소요).
+- Deployed on Streamlit Community Cloud (share.streamlit.io) from repository `sqine/visualize-road`, branch `main`, entry file `app.py`, Python 3.12.
+- Pushing to `main` redeploys automatically. If the screen does not update, use Reboot in the app's management page.
+- The link-preview image is captured automatically by Community Cloud once a day (it cannot be set in code and may take up to 24 hours to refresh).
 
-## 10. 폴더 구조
+## 10. Folder Structure
 
 ```
 streamlit_app/
-├── app.py                 진입점 (설정 · 오류 시 안내)
-├── views/demo.py          시연 화면 (⓪ 대상 지역 · ① 현행 진단 · ② 최적 배치)
+├── app.py                 entry point (settings, error guidance)
+├── views/demo.py          demo screens (⓪ study area · ① current diagnosis · ② optimal placement)
 ├── utils/
-│   ├── region.py          지역 그래프 · 결합 점검 · 평가지표 · 추가 설치 · 전수 탐색
-│   ├── milp.py            MILP와 엣지 전류 계산
-│   ├── risk.py            낙상 확률 P(MAA<θ)
-│   ├── fmt.py             수치 표시 규칙 (단위별 소수 자리)
-│   ├── foot_traffic.py    B030 유동인구 읽기
-│   ├── sensitivity_viz.py 전수 탐색 그림 (앱·스크립트 공용)
-│   ├── basemap.py         오프라인 배경 지도
-│   ├── data_bootstrap.py  자료 받기·올리기
-│   └── env.py · geo.py · proj.py · data_loader.py · constants.py   데이터 처리 스크립트용
-├── scripts/               데이터 처리·배치 실험 (전수 탐색: run_sensitivity_grid.py)
-├── viz/vendor/            보고서용 차트 라이브러리
+│   ├── region.py          regional graph · join checks · metrics · addition · grid search · recommended δ range
+│   ├── milp.py            MILP · edge currents · MSA
+│   ├── risk.py            slip probability P(MAA<θ)
+│   ├── fmt.py             number formatting rules
+│   ├── foot_traffic.py    B030 pedestrian-volume reader
+│   ├── sensitivity_viz.py grid-search figures (shared by app and scripts)
+│   ├── basemap.py         offline base map
+│   ├── data_bootstrap.py  data download/upload
+│   └── env.py · geo.py · proj.py · data_loader.py · constants.py   for data-processing scripts
+├── scripts/               data processing and placement experiments (grid search: run_sensitivity_grid.py)
+├── viz/vendor/            chart libraries for offline use (Vega)
 ├── docs/
-│   ├── images/            README 화면 이미지
-│   └── demo_photos/       문제 구간 로드뷰 사진
-└── data/                  앱 자료 · demo_cache/ (계산 결과 캐시)
+│   ├── images/            README screenshots
+│   └── demo_photos/       street-view photos of problem sites
+└── data/                  app data · demo_cache/ (result cache)
 ```
 
-## 참고문헌
+## References
 
-- Dadkhah, A. et al. (2026). *Applied Ergonomics*, 131, 104678. WinterLab 빙판 경사 보행 실험의 최대 안전 경사(MAA).
-- Newman, M. E. J. (2005). A measure of betweenness centrality based on random walks. *Social Networks*, 27(1), 39–54.
-- Satopää, V. et al. (2011). Finding a "Kneedle" in a Haystack. *ICDCS Workshops*, 166–171.
-- 서울연구원 (2022). 제설취약구간 선정 (2022-TR-07).
-- 서울특별시, 자치구별 도로열선 설치현황 · 10 m 도로구간별 추정 유동인구(B030). 국토지리정보원, 수치지형도 1:1,000.
+**Literature**
+
+1. Dadkhah, A. et al. (2026). *Applied Ergonomics*, 131, 104678. — 58 icy-ramp walking sessions (Toronto Rehabilitation Institute WinterLab), MAA distribution.
+2. Newman, M. E. J. (2005). A measure of betweenness centrality based on random walks. *Social Networks*, 27(1), 39–54. — theoretical basis for current-flow edge currents.
+3. Satopää, V. et al. (2011). Finding a "Kneedle" in a Haystack. *ICDCS Workshops*, 166–171. — Pareto knee detection.
+4. The Seoul Institute (2022). *Selection of Snow-Removal-Vulnerable Areas* (2022-TR-07).
+5. ASHRAE. *Handbook — HVAC Applications*, Ch.52 Snow Melting and Freeze Protection.
+6. Plastics Pipe Institute (2024). Technical notes on snow-melting piping systems.
+7. Enforcement Rule of the Act on Guarantee of Promotion of Convenience of Persons with Disabilities, the Aged and Pregnant Women, Annex 1 — access-route gradient 1/18 (5.56%).
+
+**Data**
+
+8. Seoul Metropolitan Government, *Road heating installations by district*, Seoul Open Data Plaza.
+9. Seoul Metropolitan Government, *Estimated pedestrian volume per 10 m road section (B030)*, Dec 2016.
+10. Ministry of the Interior and Safety, *Habitual icing sections*.
+11. National Geographic Information Institute, 1:1,000 digital topographic map (Seoul).
+12. Ministry of the Interior and Safety, administrative dong boundaries (July 2023).
+
+**News and other**
+
+13. Edaily (2025). KDCA data on the winter share of fall patients aged 65+.
+14. Seoul Shinmun (2022). Report on snow-removal blind spots in alleys.
+15. Eunpyeong Citizen News (2023). Report on heating installation and electricity costs.
+16. Eunpyeong-gu Council minutes — reply on criteria for selecting heating sites.
