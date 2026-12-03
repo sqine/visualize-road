@@ -2,7 +2,8 @@
 
 **English** | [한국어](README.ko.md)
 
-> Presented at the 22nd Korean University Students' Industrial Engineering Project Competition
+> 🥉 **Bronze Prize, 22nd Korean University Students' Industrial Engineering Project Competition**
+>
 > **"Optimal Placement of Road Heating Cables in Alleys Considering Downstream Risk Transfer from Snowmelt Water — A Pedestrian-Centered MILP Model Applied to Seongbuk-gu, Seoul"** (demo web app)
 >
 > 박태훈 · 최주찬 · 윤준호 · 윤예리 · HAONING REN
